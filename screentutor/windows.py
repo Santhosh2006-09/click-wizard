@@ -5,6 +5,8 @@ import threading
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetAncestor.restype = wintypes.HWND
 user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
@@ -130,6 +132,44 @@ def buttons_swapped():
 def bring_back(window):
     """Return the keyboard to a window after the user answered a question."""
     user32.SetForegroundWindow(wintypes.HWND(window))
+
+
+def show(window) -> bool:
+    """Bring a window to the front, even from the background. True if it worked."""
+    handle = wintypes.HWND(window)
+    if user32.IsIconic(handle):
+        user32.ShowWindow(handle, 9)  # restore
+    if user32.SetForegroundWindow(handle) and user32.GetForegroundWindow() == window:
+        return True
+    ours = kernel32.GetCurrentThreadId()
+    front = user32.GetWindowThreadProcessId(wintypes.HWND(user32.GetForegroundWindow()), None)
+    user32.AttachThreadInput(ours, front, True)
+    try:
+        user32.BringWindowToTop(handle)
+        user32.SetForegroundWindow(handle)
+    finally:
+        user32.AttachThreadInput(ours, front, False)
+    return user32.GetForegroundWindow() == window
+
+
+def move_off(handle, points, margin=12):
+    """Move one of our windows to a corner where it covers none of these points."""
+    area, box = wintypes.RECT(), wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)
+    user32.GetWindowRect(wintypes.HWND(handle), ctypes.byref(box))
+    width, height = box.right - box.left, box.bottom - box.top
+
+    def covers(left, top):
+        return any(left <= x < left + width and top <= y < top + height for x, y in points)
+
+    if not covers(box.left, box.top):
+        return
+    right, bottom = area.right - margin - width, area.bottom - margin - height
+    for left, top in ((right, area.top + margin), (right, bottom), (area.left + margin, bottom),
+                      (area.left + margin, area.top + margin)):
+        if not covers(left, top):
+            user32.SetWindowPos(wintypes.HWND(handle), None, left, top, 0, 0, 0x0015)
+            return
 
 
 def set_name(widget, name):

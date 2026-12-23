@@ -164,3 +164,64 @@ def test_service_problems_are_explained(world, code, message):
 def test_unknown_price_is_refused(world):
     with pytest.raises(AgentError, match="spending limit"):
         world.run([finish()], model="some-new-model")
+
+
+def test_a_new_instruction_replaces_the_old_plan(world):
+    world.driver.on_click = lambda: world.agent.add_note("Use the blue one")
+    outcome = world.run([act("left_click", coordinate=[1, 2]), act("type", text="old plan")], [finish()])
+    first, second, note = results(world)
+    assert not first.get("is_error") and "new instruction" in second["content"]
+    assert note == {"type": "text", "text": "Use the blue one"}
+    assert outcome.status == "done" and ("type", "old plan") not in world.driver.did
+
+
+def test_an_instruction_during_the_last_reply_keeps_it_going(world):
+    world.run([act("screenshot")], [finish()], [finish(message="Both done.")],
+              before=lambda n: n == 2 and world.agent.add_note("One more thing"))
+    assert len(world.requests) == 3 and results(world)[-1]["text"] == "One more thing"
+
+
+def test_a_follow_up_keeps_the_conversation(world):
+    world.run([act("screenshot")], [finish()], [finish(message="Again.")])
+    before = world.requests[-1]["messages"]
+    outcome = world.agent.run("Now make it bold")
+    after = world.requests[-1]["messages"]
+    assert outcome.message == "Again." and outcome.steps == 1
+    assert after[:len(before)] == before  # nothing sent earlier has changed
+    assert [part["type"] for part in after[-1]["content"]] == ["tool_result", "text"]
+
+
+def test_a_follow_up_after_stop_answers_every_request(world):
+    world.driver.on_click = lambda: world.control.stop()
+    world.run([act("left_click", coordinate=[1, 2]), act("type", text="more")], [finish()])
+    world.agent.control = world.driver.control = RunControl()
+    world.agent.run("Carry on")
+    content = results(world)
+    assert [part["type"] for part in content] == ["tool_result", "tool_result", "text"]
+    assert all(part["toolset_name"] == "computer" for part in content[:2])
+
+
+def test_more_tools(world):
+    def broken():
+        raise PermissionError(13, "Access is denied")
+
+    tool = {"name": "list_files", "description": "x", "input_schema": {"type": "object", "properties": {}}}
+    extra = {"list_files": (tool, lambda: "a.txt"), "make_folder": ({**tool, "name": "make_folder"}, broken)}
+    world.control.user_input()  # file work does not need the mouse, so this does not hold it up
+    outcome = world.run([call("list_files"), call("make_folder")], [finish()], extra=extra)
+    good, bad = results(world)
+    assert good["content"] == "a.txt" and bad["is_error"] and "Access is denied" in bad["content"]
+    assert outcome.status == "done" and "open_app" in world.requests[0]["system"][0]["text"]
+
+
+def test_a_long_break_counts_the_whole_history_against_the_limit(world):
+    world.run([finish()], [finish()], limits=Limits(dollars=0.5))
+    world.agent.context, world.agent.last_reply = 200_000, world.agent.last_reply - 1000  # about $1
+    outcome = world.agent.run("More")
+    assert "spending limit" in outcome.message and len(world.requests) == 1
+
+
+def test_a_full_conversation_stops(world):
+    world.run([finish()], [finish()])
+    world.agent.pictures = 30_000_000
+    assert "New task" in world.agent.run("More").message

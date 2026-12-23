@@ -8,6 +8,7 @@ from enum import Enum
 class Decision(Enum):
     RUN = "run"
     ASK = "ask"
+    ASK_APP = "ask app"  # the user has not said whether this app may be used
     REFUSE = "refuse"
 
 
@@ -45,6 +46,11 @@ BLOCKED_APPS = {
     "sechealthui.exe", "msconfig.exe", "useraccountcontrolsettings.exe",
 }
 BLOCKED_CLASSES = {"consolewindowclass", "cascadia_hosting_window_class", "mintty"}
+# Parts of Windows that lead to every other app. The AI opens apps by name instead.
+SHELL_APPS = {"searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe",
+              "lockapp.exe", "applicationframehost.exe"}
+SHELL_CLASSES = {"shell_traywnd", "shell_secondarytraywnd", "notifyiconoverflowwindow",
+                 "toplevelwindowforoverflowxamlisland", "xamlexplorerhostislandwindow"}
 BROWSERS_AND_CHAT = {
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "arc.exe",
     "whatsapp.exe", "whatsapp.root.exe", "telegram.exe", "discord.exe", "slack.exe",
@@ -84,7 +90,25 @@ def _ask(reason):
     return Verdict(Decision.ASK, reason)
 
 
-def decide(action: Action, target: Target, allowed: set[int], own_pid: int) -> Verdict:
+def _never(target) -> str:
+    """Why this window can never be used, or an empty string."""
+    if target.elevated:
+        return "That app is running as administrator."
+    if target.app in BLOCKED_APPS or target.window_class.lower() in BLOCKED_CLASSES:
+        return "Terminals and system tools are off limits."
+    if target.window_class == "#32770" and target.app == "explorer.exe" and target.title == "Run":
+        return "The Run box is off limits."
+    if target.app in SHELL_APPS or target.window_class.lower() in SHELL_CLASSES:
+        return "The taskbar, Start menu and notifications are off limits. Use open_app to switch apps."
+    return ""
+
+
+def can_be_allowed(target) -> bool:
+    return bool(target.app) and not _never(target)
+
+
+def decide(action: Action, target: Target, allowed: set, own_pid: int) -> Verdict:
+    """`allowed` holds program names, or process numbers for one exact window's program."""
     keys = action.text.lower().split("+") if action.kind == "key" else []
     combo = "+".join(keys)
 
@@ -92,14 +116,10 @@ def decide(action: Action, target: Target, allowed: set[int], own_pid: int) -> V
         return _refuse("Windows is not showing which app is there.")
     if target.pid == own_pid:
         return _refuse("Screen Tutor cannot control its own window.")
-    if target.elevated:
-        return _refuse("That app is running as administrator.")
-    if target.app in BLOCKED_APPS or target.window_class.lower() in BLOCKED_CLASSES:
-        return _refuse("Terminals and system tools are off limits.")
-    if target.window_class == "#32770" and target.app == "explorer.exe" and target.title == "Run":
-        return _refuse("The Run box is off limits.")
-    if target.pid not in allowed:
-        return _refuse(f"{target.app or 'That app'} is not allowed for this task.")
+    if reason := _never(target):
+        return _refuse(reason)
+    if target.pid not in allowed and target.app not in allowed:
+        return Verdict(Decision.ASK_APP, f"{target.app or 'That app'} is not allowed for this task.")
     if target.password:
         return _refuse("Type passwords yourself.")
     leaves_app = "win" in keys or (

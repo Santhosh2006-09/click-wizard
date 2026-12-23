@@ -7,7 +7,7 @@ from PIL import Image, ImageGrab
 
 from . import inspector, windows
 from .geometry import fit_size
-from .policy import Action, Decision, decide
+from .policy import Action, Decision, can_be_allowed, decide
 
 MAX_WAIT_SECONDS = 10
 MAX_SCROLL = 20
@@ -36,9 +36,13 @@ def parse_keys(combo: str) -> list[str]:
 class Driver:
     """Points are in pixels of the screenshots that `screenshot` returns."""
 
-    def __init__(self, control, watch, allowed, approve=None, on_target=None, on_action=None):
+    def __init__(self, control, watch, allowed, approve=None, on_target=None, on_action=None,
+                 approve_app=None, make_room=None):
         self.control, self.watch = control, watch
-        self.allowed = set(allowed)
+        self.allowed = allowed  # shared, so an approval lasts for the whole conversation
+        self.declined = set()
+        self.approve_app = approve_app  # app name -> bool; None means no other app may be used
+        self.make_room = make_room or (lambda *_points: None)  # moves our window off these points
         self.approve = approve or (lambda _action, _target, _reason: False)
         self.on_target = on_target or (lambda _x, _y: None)
         self.on_action = on_action or (lambda _action, _target: None)
@@ -85,7 +89,7 @@ class Driver:
     def _allow(self, action, look):
         """Return the target once the action may run, asking the user if needed."""
         approved = None
-        for _ in range(4):
+        for _ in range(5):
             self.control.check()
             target = look()
             if approved == target:
@@ -93,6 +97,10 @@ class Driver:
             verdict = decide(action, target, self.allowed, os.getpid())
             if verdict.decision is Decision.REFUSE:
                 raise Refused(verdict.reason)
+            if verdict.decision is Decision.ASK_APP:
+                self.use_app(target)
+                windows.bring_back(target.window)
+                continue
             if verdict.decision is Decision.RUN:
                 return target
             with self.control.user_turn():
@@ -103,6 +111,28 @@ class Driver:
             windows.bring_back(target.window)
             approved = target
         raise Refused("The screen kept changing.")
+
+    def use_app(self, target):
+        """Make sure the user has allowed this window's program."""
+        if target.app in self.allowed or target.pid in self.allowed:
+            return
+        if not can_be_allowed(target):
+            raise Refused("That app is off limits.")
+        self.ask_for_app(target.app)
+        self.allowed.add(target.app)
+
+    def ask_for_app(self, name):
+        self.control.check()
+        if self.approve_app is None:
+            raise Refused(f"{name} is not allowed for this task.")
+        if name not in self.declined:
+            with self.control.user_turn():
+                yes = self.approve_app(name)
+            self.control.check()
+            if yes:
+                return
+            self.declined.add(name)
+        raise Refused(f"The user did not allow {name}. Do not use it.")
 
     # Sending
 
@@ -148,13 +178,14 @@ class Driver:
 
     # Acting
 
-    def _aim(self, kind, point):
+    def _aim(self, kind, point, also=()):
         """Move over an allowed target and confirm it is still the same one."""
         x, y = self.to_screen(point)
 
         def look():
             return inspector.at_point(x, y)
 
+        self.make_room((x, y), *also)
         self._allow(Action("move"), look)
         self.on_target(x, y)
         self._glide(x, y)
@@ -184,8 +215,9 @@ class Driver:
 
     def drag(self, start, end):
         x, y = self.to_screen(end)
+        self.make_room((x, y), self.to_screen(start))
         self._allow(Action("drag"), lambda: inspector.at_point(x, y))
-        self._aim("drag", start)
+        self._aim("drag", start, also=[(x, y)])
         sx, sy = self.to_screen(start)
         press, release = self._button("left")
         with self._hold(press, release):
@@ -194,7 +226,7 @@ class Driver:
                 self._glide(sx + (x - sx) * step // 12, sy + (y - sy) * step // 12)
             self.control.sleep(0.05)
             target = inspector.at_point(x, y)
-            if target.pid not in self.allowed:
+            if target.pid not in self.allowed and target.app not in self.allowed:
                 raise Refused("Another app appeared where the drag would end.")
 
     def scroll(self, point, direction, amount):

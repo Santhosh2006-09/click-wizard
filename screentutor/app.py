@@ -54,6 +54,7 @@ class App:
         self.goal = ""
         self.run_id = 0  # answers from an older run are dropped
         self.busy = False
+        self.other_shortcut = lambda: None
         self.active = True  # false while the other mode is showing
 
         root.title("Screen Tutor")
@@ -147,6 +148,8 @@ class App:
             if kind == "hotkey":
                 if self.active:
                     self.advance()
+                else:
+                    self.other_shortcut()
             elif kind == "no hotkey":
                 self.hint.configure(text="Ctrl+Alt+N is taken by another program.")
             elif run_id == self.run_id:

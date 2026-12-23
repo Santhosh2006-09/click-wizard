@@ -10,7 +10,7 @@ def act(name, **values):
     return {"type": "tool_use", "name": name, "input": values, "toolset_name": "computer"}
 
 
-def call(name, **values):
+def call(name, /, **values):
     return {"type": "tool_use", "name": name, "input": values}
 
 

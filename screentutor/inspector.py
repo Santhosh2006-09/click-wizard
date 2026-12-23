@@ -11,6 +11,7 @@ from .policy import Target
 from .windows import GA_ROOT, user32
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
 advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 user32.WindowFromPoint.restype = wintypes.HWND
 user32.WindowFromPoint.argtypes = [wintypes.POINT]
@@ -94,11 +95,39 @@ def _describe(window, find_element):
     user32.GetWindowTextW(window, title, 256)
     user32.GetClassNameW(window, window_class, 256)
     app, elevated = _process(pid.value)
+    if app == "applicationframehost.exe":  # Settings, Calculator and similar apps share this frame
+        inner = _framed_process(window, pid.value)
+        if inner:
+            app, elevated = _process(inner)
     name = kind = ""
     password = False
     if find_element and pid.value != os.getpid():  # asking our own window about itself can hang
         name, kind, password = _control(find_element)
     return Target(pid.value, app, window, title.value, window_class.value, name, kind, password, elevated)
+
+
+def _framed_process(frame, frame_pid):
+    found = []
+    visitor = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(child, _):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(child, ctypes.byref(pid))
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, name, 64)
+        if name.value == "Windows.UI.Core.CoreWindow" and pid.value != frame_pid:
+            found.append(pid.value)
+        return not found
+
+    user32.EnumChildWindows(wintypes.HWND(frame), visitor(visit), 0)
+    return found[0] if found else 0
+
+
+def _hidden(window):
+    """Windows keeps some closed apps as visible windows that are never drawn."""
+    cloaked = wintypes.DWORD()
+    dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 14, ctypes.byref(cloaked), 4)
+    return bool(cloaked.value)
 
 
 def _control(find_element):
@@ -140,15 +169,16 @@ def foreground():
     return user32.GetAncestor(window, GA_ROOT) if window else 0
 
 
-def open_windows(app) -> list[Target]:
-    """Visible windows of one program, front to back."""
+def open_windows(app=None) -> list[Target]:
+    """Visible windows, of one program or all, front to back. Leaves out our own."""
     found = []
     visitor = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def visit(window, _):
         if user32.IsWindowVisible(wintypes.HWND(window)) and user32.GetWindowTextLengthW(wintypes.HWND(window)):
             target = _describe(window, None)
-            if target.app == app and target.window == window:
+            if (app in (None, target.app) and target.window == window and target.pid != os.getpid()
+                    and not _hidden(window)):
                 found.append(target)
         return True
 

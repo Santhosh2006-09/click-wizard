@@ -37,9 +37,10 @@ class Screen:
         client = scripted_client([self.fill(t) for t in turns], self.requests, before=before)
         self.page = doer.add_do_it_mode(self.root, App(self.root, None), client)
         self.page.agreed = True
+        self.page.choice.set(doer.PRACTICE)
+        self.page.new_task()
         self.page.mode.set("do")
         self.page.switch()
-        self.page.entry.insert(0, "Make a pivot table and write a note")
 
     def fill(self, turn):
         """Turn control names into screenshot points when the turn is needed."""
@@ -58,8 +59,8 @@ class Screen:
             return blocks
         return ready
 
-    def run(self, on_change=lambda _text: None, seconds=20):
-        self.page.start()
+    def run(self, on_change=lambda _text: None, seconds=20, command="Make a pivot table and write a note"):
+        self.page.start(command)
         end = time.monotonic() + seconds
         while self.page.running and time.monotonic() < end:
             self.root.update()
@@ -69,13 +70,17 @@ class Screen:
                 on_change(text)
             time.sleep(0.005)
         assert not self.page.running, self.said
-        self.said.append(self.page.message["text"])
-        self.state = self.page.sheet.state
-        return self.said[-1]
+        self.state = self.page.sheet.state if self.page.sheet else {}
+        return self.page.history.get("1.0", "end").strip().splitlines()[-1]
 
     def close(self):
         self.page.close()
         self.root.destroy()
+
+
+@pytest.fixture(autouse=True)
+def own_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCREEN_TUTOR_HOME", str(tmp_path / "data"))
 
 
 @pytest.fixture
@@ -103,7 +108,7 @@ def test_task_with_an_approval(screen):
 
     def user(text):
         if text.startswith("Allow this?"):
-            one.page.approval.winfo_children()[0].invoke()
+            one.page.yes.invoke()
 
     assert one.run(user) == "Done. All done."
     assert "pivot" in one.state["done"] and one.state["notes"] == "South: 435"
@@ -120,8 +125,8 @@ def test_buttons_stay_on_screen(screen):
             for _ in range(10):
                 one.root.update()
                 time.sleep(0.02)
-            bottoms.append(one.page.main.winfo_rooty() + one.page.main.winfo_height())
-            one.page.approval.winfo_children()[0].invoke()
+            bottoms.append(one.page.halt.winfo_rooty() + one.page.halt.winfo_height())
+            one.page.yes.invoke()
 
     one.run(user)
     assert bottoms and bottoms[0] < windows.screen_size()[1] - 40
@@ -129,7 +134,7 @@ def test_buttons_stay_on_screen(screen):
 
 def test_refusing_an_approval(screen):
     one = screen([act("screenshot")], [act("left_click", coordinate="notes")], [finish("blocked", "Not allowed.")])
-    one.run(lambda t: one.page.approval.winfo_children()[1].invoke() if t.startswith("Allow this?") else None)
+    one.run(lambda t: one.page.no.invoke() if t.startswith("Allow this?") else None)
     assert "did not allow" in str(one.requests[-1]["messages"][-1])
 
 
@@ -166,8 +171,8 @@ def test_question(screen):
 
     def user(text):
         if text == "Which table?":
-            one.page.reply_entry.insert(0, "The sales one")
-            one.page.send_reply()
+            one.page.entry.insert(0, "The sales one")
+            one.page.send()
 
     one.run(user)
     assert "The sales one" in str(one.requests[-1]["messages"][-1])
@@ -177,8 +182,90 @@ def test_nothing_starts_without_consent(screen, monkeypatch):
     one = screen([finish()])
     one.page.agreed = False
     monkeypatch.setattr(doer.messagebox, "askokcancel", lambda *_a, **_k: False)
-    one.page.start()
+    one.page.start("Anything")
     assert not one.page.running and one.requests == []
+
+
+def test_follow_up_and_steering(screen):
+    one = screen(PIVOT[0], [finish(message="First.")], [act("screenshot")], [finish(message="Second.")],
+                 before=lambda n: n == 3 and one.page.agent.add_note("In blue"))
+    assert one.run() == "Done. First."
+    assert one.run(command="Now the other one") == "Done. Second."
+    text = str(one.requests[-1]["messages"])
+    assert "Now the other one" in text and "In blue" in text and "First." in text
+
+
+def test_files_and_undo(screen, tmp_path):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    for n in range(3):
+        (folder / f"n{n}.txt").write_text(f"note {n}")
+    moves = [{"from": f"n{n}.txt", "to": f"2026\\note {n}.txt"} for n in range(3)]
+    one = screen([call("list_files", path="")], [call("move_files", moves=moves)], [finish()])
+    one.page.choice.set(doer.ANY)
+    one.page.new_task()
+    one.page.files.root = folder.resolve()  # test folders live in a place the real check refuses
+    assert one.run(command="Sort these") == "Done. All done."
+    assert sorted(p.name for p in (folder / "2026").iterdir()) == ["note 0.txt", "note 1.txt", "note 2.txt"]
+    one.page.undo_files()
+    assert sorted(p.name for p in folder.iterdir()) == ["n0.txt", "n1.txt", "n2.txt"]
+    assert "Moved n0.txt" in one.page.log.path.read_text()
+
+
+def button_spot(app, name):
+    """Where a named button is, in screenshot pixels."""
+    from screentutor import inspector
+
+    automation, client = inspector._automation()
+    window = automation.ElementFromHandle(inspector.open_windows(app)[0].window)
+    found = window.FindFirst(4, automation.CreatePropertyCondition(30005, name))
+    box = found.CurrentBoundingRectangle
+    width, height = windows.screen_size()
+    size = min(1920, 1080 * width // height)
+    return [(box.left + box.right) // 2 * size // width, (box.top + box.bottom) // 2 * size // width]
+
+
+def test_opens_and_uses_a_real_app(screen):
+    from screentutor import inspector
+
+    app = "calculatorapp.exe"
+    if inspector.open_windows(app):
+        pytest.skip("Calculator is already open")
+
+    def press(*names):
+        return lambda: [act("left_click", coordinate=button_spot(app, n)) for n in names]
+
+    one = screen([call("open_app", name="Calculator")], [finish()])
+    turns = [lambda: [call("open_app", name="Calculator")], press("Seven", "Plus", "Eight", "Equals"),
+             lambda: [finish()]]
+    one.page.client = scripted_client(turns, one.requests)
+    one.page.choice.set(doer.ANY)
+    one.page.new_task()
+    asked = []
+
+    def user(text):
+        if text.startswith("Let it use"):
+            asked.append(text.splitlines()[0])
+            one.page.yes.invoke()
+
+    try:
+        assert one.run(user, 40, "Add 7 and 8") == "Done. All done."
+        assert asked == ["Let it use Calculator?"], one.said
+        automation, _ = inspector._automation()
+        window = automation.ElementFromHandle(inspector.open_windows(app)[0].window)
+        shown = window.FindFirst(4, automation.CreatePropertyCondition(30011, "CalculatorResults"))
+        assert "15" in shown.CurrentName
+    finally:
+        for target in inspector.open_windows(app):
+            windows.user32.PostMessageW(windows.wintypes.HWND(target.window), 0x0010, 0, 0)
+
+
+def test_refusing_an_app(screen):
+    one = screen([call("open_app", name="Calculator")], [finish("blocked", "No app.")])
+    one.page.choice.set(doer.ANY)
+    one.page.new_task()
+    one.run(lambda t: one.page.no.invoke() if t.startswith("Let it use") else None)
+    assert "did not allow" in str(one.requests[-1]["messages"][-1])
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_NOTEPAD"), reason="Set TEST_NOTEPAD=1; it opens your Notepad")
