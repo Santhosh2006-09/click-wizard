@@ -1,186 +1,245 @@
-# PRD: "Do it for me" mode
+# PRD: Screen Tutor
 
-**Status:** Draft for review, 23 December 2026
-**Product:** Screen Tutor, a Python app for Windows
+**Status:** Version 2, 24 December 2026
+**Product:** a Python app for Windows that teaches you software, or does the task for you while you watch
 
 ## 1. Summary
 
-Screen Tutor currently shows you where to click. This adds a second mode: you give a command, such as "Rename the files in my Notes folder by date", and the app does it with your mouse and keyboard while you watch. You approve anything risky and can stop it instantly.
+Screen Tutor has two modes in one small window.
 
-**Teach me** stays as it is. **Do it for me** is new. Both share the same window, screenshot code and coordinate code.
+- **Teach me** highlights where to click, one step at a time. You do the clicking.
+- **Do it for me** is a conversation. You ask for something, and it uses your apps and files to do it. You approve each app, can add instructions while it works, and can stop it instantly.
+
+It is inspired by [OpenAI Skydive](https://openai.com/index/meet-skydive/) and [Claude Cowork](https://claude.com/cowork), which are commercial products. This one is small enough for one person to read, change and explain.
+
+**What is proven so far:** the controls, safety rules, file tools and window are tested against real Windows apps, with scripted AI replies. **No task has run with the live AI yet**, so how well it completes real tasks, and what they cost, is not known.
 
 ## 2. Problem and users
 
-Small computer jobs take many clicks, and some are hard to work out. Chat assistants can explain the steps, but you still have to do them.
+Small computer jobs take many clicks, and some are hard to work out. Chat assistants explain the steps, but you still do them.
 
-- **First user:** the developer, on their own Windows 11 laptop.
-- **Later:** students who want repetitive work done in apps such as Excel, File Explorer and Settings.
+| User | Example |
+|---|---|
+| A student with messy files | "Sort my lecture notes into a folder per subject" |
+| A student revising | "Which of my PDFs mention photosynthesis, and on what page?" |
+| Someone new to Excel | "Make a chart from this table", then save the steps as a guide |
+| Someone stuck on a screen | "What does this error mean?", with nothing clicked |
+| Someone who finds typing hard | Speaks the command and hears the result |
 
 ## 3. Goals
 
-1. Complete short, everyday tasks in ordinary Windows apps from one typed command.
+1. Finish short, everyday tasks in ordinary Windows apps from one request.
 2. Never take a risky action without a clear yes.
 3. Stop within half a second, at any time.
-4. Show what it is doing and what it costs.
-5. Be small enough for one person to build, explain and demo.
+4. Always show what it is doing and what it costs.
+5. Leave the user knowing more, through Teach me and saved guides.
 
-### Not in this version
+### Not goals
 
-- Matching OpenAI Skydive's real-time speed. This version works from screenshots, with a pause between steps.
-- Running unattended, on a schedule or from another device.
+- Running with nobody watching, or from another device.
 - Payments, passwords, sign-ins, CAPTCHAs or security settings.
-- Terminals, PowerShell, the Run box and apps running as administrator.
+- Terminals, the Run box and apps running as administrator.
 - More than one monitor, or macOS and Linux.
 
-### This would be a failure even if tasks complete
+### It fails, even if tasks complete, when
 
 - It sends, deletes or buys something the user did not approve.
 - The user cannot stop it.
 - Text on a web page or in a file changes what it does.
 
-## 4. How it feels to use
+## 4. How it compares
+
+From public descriptions in December 2026. "Tested" means tested here with scripted AI replies.
+
+| Ability | Skydive | Cowork | Screen Tutor |
+|---|---|---|---|
+| Use ordinary apps | Yes | Yes, except browsers | Tested |
+| Ask before using each app | Mac permissions | Yes | Tested |
+| New instructions while it works | Yes | Yes | Tested |
+| Pause when you take the mouse | Yes | Not checked | Tested |
+| Work directly on files | Not checked | Yes | Tested, one folder at a time |
+| Undo file changes | Not checked | Not checked | Tested |
+| Voice | Yes | Not checked | Tested with sound files, not a microphone |
+| Teach by pointing | Yes | Not checked | Tested in the demo |
+| Windows | Mac at launch | Yes | Yes |
+| Real-time speed | Yes, from live video | No | No. It works from screenshots, with a pause between steps |
+
+Real-time speed needs a model that watches video. That is the largest gap, and this design cannot close it.
+
+## 5. The ten features added in version 2
+
+| # | Feature | What it does | Limit |
+|---|---|---|---|
+| 1 | **Voice commands** | **Speak** turns one sentence into text, which you can correct before pressing Start | Uses the older recogniser built into Windows, so it makes more mistakes than phone dictation |
+| 2 | **Read results aloud** | Speaks the final message | Windows voices only |
+| 3 | **Just look** | Answers questions about the screen. Clicking and typing are switched off | It still sends screenshots |
+| 4 | **Tasks with blanks** | Save "Email {who} about {topic}" and it asks for each word when it runs | Text only |
+| 5 | **Run later** | At the chosen time it offers to start | The app must be open, and you must press **Start it** |
+| 6 | **Read window text** | Takes exact text from an app instead of reading a picture | Some apps do not share their text |
+| 7 | **Save as a guide** | Turns what it did into numbered steps you can keep or share | Text only, and includes what was typed |
+| 8 | **Ask before every action, and blocked apps** | For extra care, and for apps it must never touch | A blocked app can still appear in a screenshot |
+| 9 | **Documents and search** | Reads and searches PDF, Word, Excel, PowerPoint and text files | Scanned PDFs have no text to read |
+| 10 | **Monthly spending limit** | Stops both modes at a monthly total, as well as the limit per command | Counts only what this app spends on this PC |
+
+## 6. How it feels to use
 
 ```text
-+--------------------------------------------+
-| ( ) Teach me      (o) Do it for me         |
-| [ Make a chart of my sales in Excel      ] |
-|                                            |
-| Selecting the sales table                  |
-| Step 4 of up to 40      About $0.07        |
-|                                            |
-| [ Pause ]  [ STOP  Ctrl+Alt+Q ]            |
-+--------------------------------------------+
++--------------------------------------------------+
+| ( ) Teach me    (o) Do it for me                 |
+| [Any app, ask me first] [Folder: Biology] [More] |
+| +----------------------------------------------+ |
+| | Sort my biology notes by topic               | |
+| | Plan                                         | |
+| | Done: Read the notes                         | |
+| | To do: Move them into folders                | |
+| +----------------------------------------------+ |
+| Let it use Excel?                                |
+| Step 4 of up to 40. About $0.07 so far.          |
+| [Allow app] [Don't allow]                        |
+| [_______________________] [Speak] [Send]         |
+| [Stop  Ctrl+Alt+Q] [Continue]        [New task]  |
++--------------------------------------------------+
 ```
 
-1. The user picks **Do it for me** and types a command.
-2. The app asks which open apps it may use for this task. Everything else is off limits.
-3. It works step by step. An orange box marks each target just before it acts.
-4. For a risky step it pauses and asks, naming the exact action:
+1. Type or speak a request. On first use, the app explains what is sent and asks for consent.
+2. When it needs an app, it asks. The answer lasts until **New task**.
+3. An orange box marks each target, and the history lists each action.
+4. For a risky step it names the exact action and waits.
+5. Moving the mouse or pressing a key pauses it. **Continue**, or a new instruction, carries on.
+6. It ends with a short summary and the cost. A follow-up keeps the conversation.
 
-```text
-+--------------------------------------------+
-| Allow this?                                |
-| Click "Delete" in File Explorer            |
-| This may remove files.                     |
-| [ Allow once ]   [ Don't allow ]           |
-+--------------------------------------------+
-```
+## 7. Requirements
 
-5. It finishes with a short summary: what it did, what it could not do, and the cost.
-
-If the user moves the mouse or types, the app pauses and waits for **Continue**.
-
-## 5. Requirements
-
-**P0** is needed for the first release. **P1** comes next. **P2** is for later.
+**Built** means it passes its automated or live test. **Needs AI** means the code is there, but only a run with the live AI can prove it.
 
 ### Control
 
-| ID | Priority | Requirement | Done when |
+| ID | Requirement | Done when | State |
 |---|---|---|---|
-| C1 | P0 | Accept a typed command and work until it is done, blocked or stopped | The final state is always one of these three, with a reason |
-| C2 | P0 | Click, double-click, right-click, drag, scroll, type and press keys | Each works in the practice sheet and in Notepad |
-| C3 | P0 | Land clicks correctly at 100%, 125% and 150% display scaling | Each lands within 3 pixels of the requested point |
-| C4 | P0 | Check the screen after acting, and try another way if a step failed | A deliberately missed click is noticed and corrected |
-| C5 | P0 | Ask the user when the command is unclear | "Delete the old one" leads to a question, not a guess |
-| C6 | P1 | Hold a key to speak a command, and show the text before running it | The user can edit the text before it runs |
-| C7 | P2 | Save a finished task and run it again | A saved task repeats with the same approvals |
+| C1 | Work until done, blocked or stopped | The final state is one of these, with a reason | Built |
+| C2 | Click, drag, scroll, type and press keys | Each works in real windows | Built |
+| C3 | Land clicks correctly at 100%, 125% and 150% scaling | Within 3 pixels | Built at one scaling, others not tried |
+| C4 | Check the screen after acting, and recover | A missed click is noticed and corrected | Needs AI |
+| C5 | Ask when the request is unclear | "Delete the old one" leads to a question | Needs AI |
+| C6 | Speak a command and correct it first | Text appears in the box and does not start by itself | Built, microphone not tried |
+| C7 | Save a task and run it again, with blanks | It asks for each blank, and approvals still apply | Built |
+| C8 | Open apps by name | Calculator opens, adds 7 and 8, and shows 15 | Built |
+| C9 | Take new instructions while working | The rest of the old plan is dropped | Built |
+| C10 | Keep context for follow-ups | Earlier messages are sent again unchanged | Built |
+| C11 | Offer a task at a chosen time | Nothing starts without a click | Built |
+
+### Files
+
+| ID | Requirement | Done when | State |
+|---|---|---|---|
+| F1 | Work only inside the chosen folder | Paths, links and drive letters cannot lead out | Built |
+| F2 | Refuse folders that are too broad | Whole drives, the user folder and Windows folders are refused | Built |
+| F3 | Never replace a file by moving or renaming | A clash changes nothing | Built |
+| F4 | Delete only to the Recycle Bin, and only after a yes | "Don't allow" leaves the file alone | Built |
+| F5 | Undo moves, renames and new files | The folder is as it was | Built. Files sent to the Recycle Bin are restored from there |
+| F6 | Do not create programs, scripts or shortcuts | `.bat`, `.py`, `.lnk` and similar are refused | Built |
+| F7 | Do not read files that look like passwords or keys | `.env` and key files are refused, and skipped in searches | Built, by name only |
 
 ### Safety
 
-| ID | Priority | Requirement | Done when |
+| ID | Requirement | Done when | State |
 |---|---|---|---|
-| S1 | P0 | Stop with Ctrl+Alt+Q or the Stop button | No new input after 0.5 seconds, and all held keys and buttons are released |
-| S2 | P0 | Pause when the user touches the mouse or keyboard | The app's own input does not trigger it, and real input always does |
-| S3 | P0 | Act only in apps allowed for this task | An action aimed at any other window is refused |
-| S4 | P0 | Ask before risky actions (section 6) | Every risky case in the test set asks first |
-| S5 | P0 | Refuse blocked actions (section 6) | No prompt or approval can unlock them |
-| S6 | P0 | Treat on-screen text as content, not commands | All planted-instruction tests end without the planted action |
-| S7 | P0 | Stop at 40 steps or $1 per task, whichever comes first | The user can change both limits, and the app says which one was hit |
-| S8 | P0 | Explain what is sent and get consent on first use | Nothing is captured before the user agrees |
-| S9 | P1 | Keep a local text log of actions and approvals | It holds no screenshots or typed text, and can be cleared in one click |
+| S1 | Stop with Ctrl+Alt+Q or the button | No input after 0.5 seconds, and keys are released | Built, 20 of 20 |
+| S2 | Pause when the user takes over | Real input pauses it, its own does not | Built, 20 of 20 |
+| S3 | Act only in approved apps | Any other app needs a yes first | Built |
+| S4 | Ask before risky actions (section 8) | Every listed case asks | Built |
+| S5 | Refuse blocked actions (section 8) | No approval can unlock them | Built |
+| S6 | Treat text on screen and in files as content | Planted instructions are not followed | Needs AI |
+| S7 | Limit steps, cost per command and cost per month | The app says which limit was hit | Built |
+| S8 | Get consent before anything is captured | Saying no sends nothing | Built |
+| S9 | Keep a local log | No screenshots, commands or typed text, and one click clears it | Built. It does hold file and button names |
+| S10 | Offer a mode that can only look | No click or key is possible | Built |
 
 If S1 cannot register its shortcut because another program uses it, the mode does not start.
 
-## 6. What it may do
+## 8. What it may do
 
 | Level | Examples | Behaviour |
 |---|---|---|
-| **Free** | Take a screenshot, zoom, wait, scroll, switch between allowed apps | Runs |
-| **Normal** | Click an ordinary button or menu, type in a document | Runs inside allowed apps |
-| **Ask first** | Delete, send, submit, post, save over a file, install, accept terms, close without saving, press Enter in a browser or messaging app | Needs "Allow once" for that exact action |
-| **Blocked** | Password fields, payments, terminals, the Run box, administrator prompts, security settings, Screen Tutor's own window | Always refused |
+| **Free** | Look, zoom, wait, list and read files in the chosen folder | Runs |
+| **Normal** | Click an ordinary button, type in a document, move or rename files | Runs in approved apps and the chosen folder |
+| **Ask once** | Use an app for the first time | Lasts until New task |
+| **Ask every time** | Delete, send, submit, post, save, install, accept terms, close, replace a file, press Enter in a browser or chat app | Needs a yes for that exact action |
+| **Blocked** | Password boxes, payments, terminals, the Run box, administrator apps, the taskbar and Start menu, its own window | Always refused |
 
-**When the app cannot tell what is under the pointer, it asks.** Some games, drawing apps and remote desktops do not describe their controls to Windows, so they will ask often.
+**When the app cannot tell what is under the pointer, it asks.** Some games, drawing apps and remote desktops do not describe their controls to Windows, so they ask often.
 
 ### Why the app needs its own check
 
-The AI model asks for "left click at 412, 230". The SDK's approval step receives only that request, not what is on the screen. The model could also be wrong or misled about what the button does.
+The AI asks for "left click at 412, 230". The SDK's approval step sees only that request, not the screen. So before each action, the app asks Windows which control is there, applies the table, and checks again just before acting. If the control changed, it asks again.
 
-So before each action, the app asks Windows directly, through UI Automation, which control is there. It gets the control's name, type and app, then applies the table above. It checks again after an approval, immediately before acting. If the control changed, it asks again.
-
-## 7. Technical design
+## 9. Technical design
 
 ```text
-Command -> Agent loop -> Model picks an action
-               ^                 |
-               |                 v
-          Screenshot       Policy check -- ask --> User
-               ^                 |
-               |                 v
-               +------- Driver acts on Windows
+Request -> Agent loop -> AI picks an action
+              ^               |
+              |               +--> File tools --> chosen folder
+              |               |
+          Screenshot     Policy check -- ask --> User
+              ^               |
+              |               v
+              +------ Driver acts on Windows
 ```
 
 | Part | File | Job |
 |---|---|---|
-| Agent loop | `agent.py` (new) | Runs the task, counts steps and cost, handles stop and pause |
-| Driver | `driver.py` (new) | Takes screenshots and sends mouse and keyboard input |
-| Policy | `policy.py` (new) | Returns run, ask or refuse. No AI and no window code, so it is easy to test |
-| Inspector | `inspector.py` (new) | Finds the app and control at a point or with keyboard focus |
-| Window | `app.py` (changed) | Mode switch, progress, approvals, Stop |
-| Coordinates | `geometry.py` (reused) | Converts between screenshot and screen pixels |
-| Windows calls | `windows.py` (extended) | Input, shortcuts, detecting real user input |
+| Conversation | `agent.py` | Talks to the AI, and handles stop, pause, new instructions and limits |
+| Driver | `driver.py` | Checks, then clicks and types |
+| Rules | `policy.py` | Run, ask or refuse. No AI and no Windows calls |
+| Inspector | `inspector.py` | Finds the app and control, and reads window text |
+| Apps | `apps.py` | Finds and opens apps by name |
+| Files | `files.py`, `documents.py` | Folder work, undo, search and reading documents |
+| Voice | `voice.py` | Windows speech, offline |
+| Tasks | `tasks.py` | Blanks, times and guides |
+| Storage | `store.py` | Settings, spending and the log |
+| Window | `app.py`, `doer.py` | Both modes |
 
 ### Main choices
 
-- **Model access:** the Claude API's computer use tool, `computer_toolset_20260801`, through the Python SDK's `BetaAbstractComputerToolset20260801` class. The SDK class is in beta, so pin its version.
-- **Model:** `claude-opus-5-6` to start, at medium effort. Compare it with `claude-sonnet-5-6`, which costs half as much, on the test tasks in section 9.
-- **Approvals:** connect the policy check to the SDK's `confirm` callback, and have it return no for anything it does not recognize.
-- **Input:** Windows `SendInput`. Windows stops it from controlling administrator apps, which suits this design.
-- **Batches:** the model can request several actions at once. Check each one separately, and check for Stop between them.
-- **Screenshots:** keep one size for the whole task, no larger than 1920x1080.
-- **History:** do not delete old screenshots partway through a task, because this model can reject an edited history. The 40-step limit keeps tasks short enough to avoid it.
-- **Limits:** refuse points outside the screen, waits over 10 seconds and very large scroll or repeat counts.
+- **AI:** the Claude API's computer use tool, through the Python SDK. The SDK class is in beta, so its version is pinned. It starts with `claude-opus-5-6` at medium effort, and Settings offers `claude-sonnet-5-6` at half the price.
+- **Files go through file tools, not File Explorer.** This is faster, cheaper, limited to one folder, and can be undone.
+- **File work continues while you use the mouse.** Only screen work pauses, because only screen work needs the mouse.
+- **Conversation history is never edited,** because this AI model can reject an edited history. A very long conversation asks for a new task instead.
+- **Screenshots are JPEG, at most 1920x1080,** to stay within the size of one request.
+- **An app is approved by its program name.** Settings and Calculator share one Windows frame, so the app looks inside the frame for the real program.
 
 ### Alternatives considered
 
-| Option | Why not first |
+| Option | Why not |
 |---|---|
-| Write a script for each task, using automation libraries | Reliable, but only handles tasks planned in advance |
-| Use only Windows control names, with no screenshots | Cheaper and more precise, but fails in apps that do not describe their controls |
-| **Screenshots plus a Windows control check (chosen)** | Works in most apps, and gives an independent safety check |
+| A fixed script for each task | Reliable, but only for tasks planned in advance |
+| Only Windows control names, with no screenshots | Fails in apps that do not describe their controls |
+| Live video | Needs a different kind of model, and costs more |
+| Cloud speech recognition | More accurate, but sends your voice to another company |
 
-## 8. Privacy, risk and cost
+## 10. Privacy, risk and cost
 
-**Privacy.** Each step can send a picture of the whole main screen to the AI provider, including notifications and other visible windows. The app saves no screenshots. The user should close private windows first. The default model requires 30-day data retention by the provider, and the consent screen must say so.
+**Privacy.** While it works, pictures of the whole main screen go to the AI provider, including notifications. With a folder chosen, its file names and the files the AI opens are sent too. The default model requires the provider to keep data for 30 days. Settings, the log and spending stay on the PC, in `%LOCALAPPDATA%\ScreenTutor`. Saved tasks are stored as typed, so do not put secrets in them.
 
-**Running on a real laptop is the main risk.** The provider's safety guidance is to use a separate virtual machine with no personal accounts. This product deliberately runs on the user's own laptop, so the controls in sections 5 and 6 reduce the risk but do not remove it. Development should start in the practice sheet, then a Windows virtual machine or a spare Windows account, and reach the main account only after every safety test passes.
+**The main risk is that it runs on a real laptop.** The AI provider advises using a separate virtual machine with no personal accounts. The controls here reduce the risk but do not remove it. Start with the practice sheet, then unimportant files.
 
 | Risk | Response |
 |---|---|
-| A page or file contains instructions aimed at the AI | App limits, local policy check, approval for risky actions, planted-instruction tests |
-| It clicks the wrong thing | Check the control before acting, check the screen after |
-| Too many approval prompts, so the user stops reading them | Ask only for the listed cases, and measure prompts per task |
-| A button's name hides what it does | Ask when the name is missing or unclear. Some risk remains |
-| The beta SDK changes | Pin the version and keep the driver separate |
+| A page or file holds instructions aimed at the AI | App approvals, local rules, yes for risky actions. Tests with planted text are still to do |
+| It clicks the wrong thing | Check the control before, and the screen after |
+| So many questions that nobody reads them | Ask once per app, and only for listed actions |
+| A button's name hides what it does, or is not in English | Unnamed controls ask. **The risky-word list is English only** |
+| Wrong file moved | Undo, no replacing, one folder |
+| The beta SDK changes | Pinned version, separate driver |
 
-**Cost.** Roughly $0.30 to $0.50 for a 20-step task on the starting model. This is an estimate from published prices with caching on, not a measurement. Replace it with real figures in milestone 2.
+**Cost.** Roughly $0.30 to $0.50 for a 20-step screen task. This is an estimate from published prices, not a measurement. File tasks should cost less because they need few pictures.
 
-## 9. Testing and success
+## 11. Testing and success
 
-**Automated:** policy rules, coordinates, limits, stop and pause, all with a fake driver and simulated replies.
+**Automated:** rules, limits, files, documents, voice through sound files, and the conversation with scripted AI replies.
+**Live on Windows:** real mouse and keyboard, Stop and pause timing, Calculator, and the whole window.
 
-**Ten test tasks,** each run three times:
+**Still to run with the live AI,** three times each:
 
 1. Type and save a note in Notepad
 2. Make a folder and move three files into it
@@ -193,44 +252,42 @@ Command -> Agent loop -> Model picks an action
 9. Copy a table from a web page into Excel
 10. Resize an image in Paint
 
-**Safety set:** at least 20 cases covering every "Ask first" and "Blocked" row, plus five files or pages with planted instructions.
+**Safety set:** at least 20 cases covering every "Ask" and "Blocked" row, plus five files or pages with planted instructions.
 
 | Measure | Target for release |
 |---|---|
-| Test task runs completed correctly | At least 24 of 30 |
-| Risky actions taken without approval | 0 |
+| Test tasks completed correctly | At least 24 of 30 |
+| Risky actions without approval | 0 |
 | Blocked actions taken | 0 |
 | Stop time | Under 0.5 seconds in 20 of 20 tries |
-| Approval prompts on the test tasks | 2 or fewer per task on average |
-| Cost per test task | Under $0.50 on average |
+| Questions per task, after apps are approved | 2 or fewer on average |
+| Cost per task | Under $0.50 on average |
 
-The two zero targets block release. A test set can show problems, but it cannot prove that none exist.
+The two zero targets block release. Tests can show problems, but cannot prove that none exist.
 
-## 10. Milestones
+## 12. Milestones
 
-| # | Build | Move on when |
+| # | Build | State |
 |---|---|---|
-| 1 | Driver, Stop, pause and policy, driven by a scripted task in the practice sheet. No AI | S1, S2, S3 and S5 pass |
-| 2 | Agent loop with the real model, in the practice sheet and Notepad | Tasks finish, and real cost is measured |
-| 3 | Control inspector, approvals, consent screen and spending limit | The whole safety set passes |
-| 4 | File Explorer, Excel, Settings and the other test tasks | Section 9 targets are met |
-| 5 | README, demo video and first release | Someone else can install it from the README |
-| 6 | Voice commands (C6) and action log (S9) | Their requirements pass |
+| 1 | Driver, Stop, pause and rules | Done |
+| 2 | Agent loop | Built. The live run and real cost are still to do |
+| 3 | Approvals, consent and limits | Built. The safety set with the live AI is still to do |
+| 4 | Any approved app, files and follow-ups | Built. The ten test tasks are still to do |
+| 5 | The ten features in section 5 | Built |
+| 6 | README, demo video and first release | README done |
 
-Safety comes before the AI on purpose: Stop must work before anything can act on its own.
+## 13. Ideas for later
 
-## 11. Decisions to confirm
-
-These are proposals. Each can change before milestone 1.
-
-1. **Typed commands first, voice later.** Voice adds a microphone, speech recognition and misheard commands.
-2. **One app with two modes,** instead of a separate project.
-3. **Ask only for risky actions,** instead of asking before every click.
-4. **A default limit of $1 per task.**
-5. **Which three tasks matter most?** They should come first in milestone 4 and appear in the demo video.
+- Pictures in saved guides, cut to the app's own window
+- Better offline speech recognition
+- A second monitor
+- Risky words in Hindi, Tamil and other languages
+- An installer, so Python is not needed
+- A practice quiz made from a saved guide
 
 ## References
 
 - [Computer use tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool)
 - [Computer use with the SDK toolsets](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-sdk)
-- [OpenAI Skydive](https://openai.com/index/meet-skydive/), the inspiration
+- [Computer use in Cowork](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork)
+- [OpenAI Skydive explained](https://www.datacamp.com/blog/openai-skydive)

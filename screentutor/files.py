@@ -3,20 +3,24 @@
 import ctypes
 import os
 import re
+import time
 from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 
+from .documents import KINDS, read_document
 from .driver import Refused
 
 MAX_LISTED = 500
 MAX_READ = 20_000
 MAX_BYTES = 5_000_000
 MAX_MOVES = 200
+MAX_DOCUMENT = 50_000_000
+MAX_SEARCHED, MAX_FOUND, SEARCH_SECONDS = 5000, 50, 20
 # Files that run when opened, so creating or renaming one could start something later.
 RUNNABLE = {".exe", ".com", ".scr", ".msi", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
             ".wsf", ".wsh", ".hta", ".reg", ".lnk", ".url", ".cpl", ".dll", ".jar", ".pif", ".inf",
-            ".application", ".appref-ms", ".msc", ".sct", ".library-ms", ".settingcontent-ms"}
+            ".py", ".pyw", ".application", ".appref-ms", ".msc", ".sct", ".library-ms", ".settingcontent-ms"}
 PRIVATE = re.compile(r"^\.env|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|pfx|p12|kdbx|ppk)$|"
                      r"^\.(ssh|aws|gnupg)$|credential|password|secret", re.IGNORECASE)
 BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', re.IGNORECASE)
@@ -53,7 +57,8 @@ def to_recycle_bin(paths):
 
 
 class Files:
-    def __init__(self, approve, done=None):
+    def __init__(self, approve, done=None, check=None):
+        self.check = check or (lambda: None)  # raises when the user has pressed Stop
         self.root = None
         self.approve = approve  # question -> bool
         self.done = done or (lambda _text: None)  # told about every change
@@ -109,12 +114,22 @@ class Files:
         more = f"\n...and {len(lines) - MAX_LISTED} more, not shown" if len(lines) > MAX_LISTED else ""
         return f"{folder}\n" + ("\n".join(shown) or "(empty)") + more
 
-    def read_file(self, path) -> str:
+    def read_file(self, path, start=0) -> str:
         file = self._old(path)
         if any(PRIVATE.search(p) for p in file.relative_to(self.root).parts):
             raise Refused("That looks like a file with passwords or keys, so it stays private.")
-        if not file.is_file() or file.stat().st_size > MAX_BYTES:
-            raise Refused("Only text files up to 5 MB can be read.")
+        text = self._text(file)
+        self.done(f"Read {self._name(file)}")
+        end = max(start, 0) + MAX_READ
+        more = f"\n...cut here. Continue from {end}; the file has {len(text)} characters" if len(text) > end else ""
+        return text[max(start, 0):end] + more
+
+    def _text(self, file) -> str:
+        document = file.suffix.lower() in KINDS
+        if not file.is_file() or file.stat().st_size > (MAX_DOCUMENT if document else MAX_BYTES):
+            raise Refused("That file is too large to read.")
+        if document:
+            return read_document(file)
         raw = file.read_bytes()
         text = None
         for encoding in ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252"):
@@ -125,9 +140,39 @@ class Files:
                 pass
         if text is None or "\0" in text:
             raise Refused("That is not a text file. Open it in its app instead.")
-        self.done(f"Read {self._name(file)}")
-        cut = f"\n...cut here; the file has {len(text)} characters" if len(text) > MAX_READ else ""
-        return text[:MAX_READ] + cut
+        return text
+
+    def search_files(self, text, path) -> str:
+        """Find words in file names and inside files, with a little of the text around them."""
+        folder, wanted = self._path(path or "."), text.lower().strip()
+        if not wanted or not folder.is_dir():
+            raise Refused("Give some text to look for, and a folder to look in.")
+        found, looked, end = [], 0, time.monotonic() + SEARCH_SECONDS
+        for place, folders, names in os.walk(folder):
+            # Links could lead out of the chosen folder, so they are not followed.
+            folders[:] = sorted(f for f in folders if not PRIVATE.search(f) and not os.path.isjunction(
+                os.path.join(place, f)) and not os.path.islink(os.path.join(place, f)))
+            for name in sorted(names):
+                self.check()
+                file = Path(place) / name
+                if len(found) >= MAX_FOUND or looked >= MAX_SEARCHED or time.monotonic() > end:
+                    return "\n".join(found) + "\n...stopped early. Search a smaller folder or other words."
+                looked += 1
+                if wanted in name.lower():
+                    found.append(f"{self._name(file)}: in the name")
+                if PRIVATE.search(name) or file.is_symlink():
+                    continue
+                try:
+                    content = self._text(file)
+                except (Refused, OSError):
+                    continue
+                at = content.lower().find(wanted)
+                if at >= 0:
+                    page = re.findall(r"\[(?:Page|Slide|Sheet) [^\]\n]*\]", content[:at])
+                    near = " ".join(content[max(0, at - 60):at + len(wanted) + 60].split())
+                    found.append(f"{self._name(file)}{' ' + page[-1] if page else ''}: ...{near}...")
+        self.done(f"Searched {looked} files")
+        return "\n".join(found) or f"Nothing found in {looked} files."
 
     def write_file(self, path, text) -> str:
         file = self._new(path, taken_ok=True)
@@ -172,6 +217,7 @@ class Files:
                 raise Refused(f"{self._name(old)} cannot go inside itself.")
         moved = 0
         for old, new in pairs:
+            self.check()
             try:
                 self._make_folders(new.parent)
                 os.rename(old, new)  # on Windows this fails instead of replacing a file
@@ -232,7 +278,10 @@ TEXT = {"type": "string"}
 FILE_TOOLS = [
     _tool("list_files", "List a folder. Paths are relative to the folder the user chose; use an empty path "
           "for that folder itself.", path=TEXT),
-    _tool("read_file", "Read a text file.", path=TEXT),
+    _tool("read_file", "Read a text, PDF, Word, Excel or PowerPoint file. Use 0 to start at the beginning.",
+          path=TEXT, start={"type": "integer"}),
+    _tool("search_files", "Find text in file names and inside text, PDF and Office files, including subfolders.",
+          text=TEXT, path=TEXT),
     _tool("write_file", "Create a text file, such as .txt, .md or .csv. Replacing a file asks the user first.",
           path=TEXT, text=TEXT),
     _tool("make_folder", "Make a folder.", path=TEXT),

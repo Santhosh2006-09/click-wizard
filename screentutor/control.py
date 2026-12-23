@@ -22,6 +22,7 @@ class RunControl:
         self._stop = threading.Event()
         self._pause = threading.Event()
         self._user_turns = 0
+        self.shares_mouse = True  # false when nothing is clicked or typed, so the user need not wait
         self._last_user_input = 0.0
         self._settling = False  # Continue was pressed and the mouse may still drift
         self.stop_reason = ""
@@ -43,7 +44,7 @@ class RunControl:
         """Called for every real mouse or keyboard event."""
         quiet = self._quiet()
         self._last_user_input = time.monotonic()
-        if self._user_turns or (self._settling and not quiet):
+        if not self.shares_mouse or self._user_turns or (self._settling and not quiet):
             return
         self._settling = False
         self._pause.set()

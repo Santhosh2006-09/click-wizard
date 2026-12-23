@@ -237,7 +237,7 @@ def test_opens_and_uses_a_real_app(screen):
 
     one = screen([call("open_app", name="Calculator")], [finish()])
     turns = [lambda: [call("open_app", name="Calculator")], press("Seven", "Plus", "Eight", "Equals"),
-             lambda: [finish()]]
+             lambda: [call("read_window")], lambda: [finish()]]
     one.page.client = scripted_client(turns, one.requests)
     one.page.choice.set(doer.ANY)
     one.page.new_task()
@@ -255,9 +255,107 @@ def test_opens_and_uses_a_real_app(screen):
         window = automation.ElementFromHandle(inspector.open_windows(app)[0].window)
         shown = window.FindFirst(4, automation.CreatePropertyCondition(30011, "CalculatorResults"))
         assert "15" in shown.CurrentName
+        assert "Display is 15" in str(one.requests[-1]["messages"][-1])
     finally:
         for target in inspector.open_windows(app):
             windows.user32.PostMessageW(windows.wintypes.HWND(target.window), 0x0010, 0, 0)
+
+
+def test_an_app_the_user_blocked(screen):
+    one = screen([call("open_app", name="Calculator")], [finish("blocked", "No app.")])
+    one.page.settings.blocked = ["calculator"]
+    one.page.choice.set(doer.ANY)
+    one.page.new_task()
+    one.run()
+    assert "blocked Calculator" in str(one.requests[-1]["messages"][-1])
+
+
+def test_careful_mode_asks_every_time(screen):
+    one = screen([act("left_click", coordinate="table"), act("left_click", coordinate="insert")], [finish()])
+    one.page.settings.careful = True
+    asked = []
+
+    def user(text):
+        if text.startswith("Allow this?"):
+            asked.append(text)
+            one.page.yes.invoke()
+
+    one.run(user)
+    assert len(asked) == 2 and "insert" in one.state["done"]
+
+
+def test_look_only(screen):
+    one = screen([act("screenshot")], [act("left_click", coordinate=[900, 500])], [finish(message="A sheet.")],
+                 before=lambda n: as_user(windows.mouse_input(windows.MOVE, 3, 0, tag=0)))
+    one.page.choice.set(doer.LOOK)
+    one.page.new_task()
+    before = windows.cursor()
+    assert one.run(command="What is this?") == "Done. A sheet."  # the moving mouse did not hold it up
+    assert abs(windows.cursor()[0] - before[0]) < 60 and not any("Clicking" in s for s in one.said)
+
+
+def test_guide_saved_task_and_spending(screen, tmp_path, monkeypatch):
+    one = screen(*PIVOT, [finish(message="Made a table.")])
+    one.page.keep_task("Pivot", "Make a {kind} table")
+    monkeypatch.setattr(doer.simpledialog, "askstring", lambda *_a, **_k: "pivot")
+    wanted = []
+    one.page.start = wanted.append
+    one.page.run_saved(one.page.settings.tasks["Pivot"])
+    del one.page.start  # back to the real one
+    assert wanted == ["Make a pivot table"]
+    one.run(command=wanted[0])
+    one.page.write_guide(tmp_path / "guide.md")
+    text = (tmp_path / "guide.md").read_text("utf-8")
+    assert text.startswith("# Make a pivot table") and "Click **PivotTable**" in text
+    assert one.page.spending.this_month() == pytest.approx(4 * 0.0074)
+
+
+def test_a_later_task_asks_first(screen):
+    one = screen([act("screenshot")], [finish(message="Tidied.")])
+    one.page.entry.insert(0, "")
+    one.page.settings.later = [["2026-01-01T09:00:00", "Tidy up"]]
+
+    def spin(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            one.root.update()
+            time.sleep(0.01)
+
+    spin(0.3)
+    assert "Tidy up" in one.page.message["text"] and not one.page.running and one.requests == []
+    one.page.yes.invoke()
+    assert one.page.running
+    spin(6)
+    assert not one.page.running and "Tidied." in one.page.history.get("1.0", "end")
+    assert one.page.settings.later == []
+
+
+def test_settings_window(screen):
+    one = screen([finish()])
+    window = one.page.open_settings()
+    boxes = [w for w in window.winfo_children() if w.winfo_class() == "Entry"]
+    save = next(w for w in window.winfo_children() if w.winfo_class() == "Button")
+    for box, text in zip(boxes, ("0", "2", "30", "WhatsApp, Slack")):
+        box.delete(0, "end")
+        box.insert(0, text)
+    save.invoke()
+    assert window.winfo_exists() and one.page.settings.dollars == 1.0  # 0 steps is not allowed
+    boxes[0].insert(0, "6")
+    save.invoke()
+    loaded = doer.Settings.load()
+    assert (loaded.steps, loaded.dollars, loaded.month_dollars) == (60, 2.0, 30.0)
+    assert loaded.blocked == ["WhatsApp", "Slack"]
+
+
+def test_voice_fills_the_box_and_waits(screen, monkeypatch):
+    one = screen([finish()])
+    monkeypatch.setattr(doer.voice, "listen", lambda: "open my notes")
+    one.page.listen()
+    end = time.monotonic() + 2
+    while one.page.listening and time.monotonic() < end:
+        one.root.update()
+        time.sleep(0.01)
+    assert one.page.entry.get() == "open my notes" and not one.page.running
 
 
 def test_refusing_an_app(screen):

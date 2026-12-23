@@ -7,29 +7,12 @@ import time
 
 from . import inspector, windows
 from .driver import Refused
-from .policy import can_be_allowed
+from .policy import can_be_allowed, is_window_of, plain
 
 OFF_LIMITS = re.compile(
     r"terminal|command prompt|powershell|\bcmd\b|bash|\bwsl\b|registry|task manager|^run$|uninstall|"
     r"windows tools|windows security|system configuration|computer management|credential", re.IGNORECASE)
-PROGRAMS = {"word": "winword", "powerpoint": "powerpnt", "file explorer": "explorer",
-            "edge": "msedge", "paint": "mspaint", "settings": "systemsettings"}
 OPEN_SECONDS = 15
-
-
-def plain(name) -> str:
-    name = re.sub(r"[\u200b-\u200f\ufeff]", "", name).lower().strip()
-    return re.sub(r"^(microsoft|google) ", "", name)
-
-
-def is_window_of(target, name) -> bool:
-    """Match on the program, or on the app name that ends most window titles."""
-    if target.window_class == "Progman":  # the desktop
-        return False
-    name = plain(name)
-    program = target.app.removesuffix(".exe")
-    return (program == PROGRAMS.get(name, name.replace(" ", ""))
-            or plain(re.split(r"\s[-\u2013\u2014]\s", target.title)[-1]) == name)
 
 
 def installed() -> dict[str, str]:
@@ -70,6 +53,8 @@ class AppOpener:
             raise Refused(f"There is no app called {name}." + (f" Similar: {', '.join(close)}." if close else ""))
         if OFF_LIMITS.search(match) or OFF_LIMITS.search(names[match]):
             raise Refused("Terminals and system tools are off limits.")
+        if plain(match) in map(plain, self.driver.blocked):
+            raise Refused(f"The user has blocked {match}.")
         self.driver.ask_for_app(match)
 
         before = {w.window for w in inspector.open_windows()}
@@ -80,7 +65,7 @@ class AppOpener:
             control.sleep(0.2)
             new = [w for w in inspector.open_windows() if w.window not in before]
             for window in new:
-                if is_window_of(window, match) and can_be_allowed(window):
+                if is_window_of(window, match) and can_be_allowed(window) and not self.driver.is_blocked(window):
                     self.driver.allowed.add(window.app)
                     control.sleep(0.8)  # lets the window finish drawing
                     return self._show(window, [window])

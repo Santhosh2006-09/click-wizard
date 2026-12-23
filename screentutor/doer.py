@@ -4,17 +4,21 @@ import os
 import queue
 import threading
 import tkinter as tk
+from datetime import datetime
+from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import inspector, windows
-from .agent import DEFAULT_MODEL, OPEN_APP, PRICES, SHOW_PLAN, Agent, AgentError, Limits
+from . import inspector, tasks, voice, windows
+from .agent import (
+    DEFAULT_MODEL, OPEN_APP, PRICES, READ_WINDOW, SHOW_PLAN, Agent, AgentError, Limits, cost_of,
+)
 from .app import ACCENT, INK, PAPER
 from .apps import AppOpener
 from .autopilot import Sheet
 from .control import RunControl, Stopped
 from .driver import Driver, Refused
 from .files import FILE_TOOLS, Files
-from .store import Log, Settings
+from .store import Log, Settings, Spending
 from .watch import Watch, WatchError
 
 MUTED = "#5c636b"
@@ -22,7 +26,13 @@ STOP_RED = "#b3261e"
 LINE = "#c9ced3"
 ANY = "Any app, ask me first"
 PRACTICE = "Practice sheet only"
+LOOK = "Just look, touch nothing"
 READY = "Type what you want done, then press Start."
+EXAMPLES = """Try something like:
+Open Calculator and work out 15% of 2,480
+Sort the files in my folder by subject
+Which of my notes mention photosynthesis?
+Make a chart from the table in Excel"""
 CONSENT = (
     "While a task runs, pictures of your whole main screen are sent to Anthropic, the AI provider, "
     "which may keep them for 30 days. That includes notifications and any other window you can see. "
@@ -45,7 +55,9 @@ def describe(action, target) -> str:
 def question_for(action, target, reason) -> str:
     app = target.app.removesuffix(".exe").capitalize()
     where = f'"{target.name.strip()[:60]}"' if target.name.strip() else "a control with no name"
-    what = {"type": f"Type into {where}", "key": f"Press {action.text}"}.get(
+    text = " ".join(action.text.split())
+    text = text if len(text) <= 120 else text[:120] + "..."
+    what = {"type": f'Type "{text}" into {where}', "key": f"Press {action.text}"}.get(
         action.kind, f"{action.kind.replace('_', '-').capitalize()} {where}")
     return f"Allow this?\n{what} in {app}\n{reason}"
 
@@ -55,11 +67,15 @@ class DoPage:
         self.root, self.highlight, self.client = root, highlight, client
         self.messages = queue.Queue()
         self.answers = queue.Queue()
-        self.settings, self.log = Settings.load(), Log()
+        self.settings, self.log, self.spending = Settings.load(), Log(), Spending()
+        self.speaker = voice.Speaker()
+        self.listening = False
+        self.due = None  # a task for later whose time has come
         self.control = None  # set while a task runs
         self.sheet = None
         self.agreed = False
-        self.asking = ""  # "approve" or "ask" while a question is open
+        self.fresh_history = False  # true while it only holds the examples
+        self.asking = ""  # "approve", "ask" or "later" while a question is open
         self.new_conversation()
         self._build()
         self.poll()
@@ -69,7 +85,9 @@ class DoPage:
         self.agent = None
         self.allowed = set()
         self.last_window = 0
-        self.files = Files(self.approve_files, self.changed)
+        self.files = Files(self.approve_files, self.changed, self.check_stop)
+        self.command = self.result = ""
+        self.steps = []  # (app, instruction) for a guide
 
     def _build(self):
         self.page = page = tk.Frame(self.root, bg=PAPER)
@@ -87,7 +105,7 @@ class DoPage:
         row.pack(fill="x", pady=(0, 8))
         self.choice = tk.StringVar(value=ANY)
         self.scope, items = menu(row, textvariable=self.choice)
-        for name in (ANY, PRACTICE):
+        for name in (ANY, LOOK, PRACTICE):
             items.add_radiobutton(label=name, variable=self.choice, value=name, command=self.new_task)
         self.scope.pack(side="left")
         self.folder = tk.Button(row, text="Folder", font=small, padx=8, pady=1, command=self.choose_folder, **plain)
@@ -107,7 +125,7 @@ class DoPage:
         self.history.tag_configure("you", font=("Segoe UI", 11, "bold"), spacing1=8)
         self.history.tag_configure("step", foreground=MUTED, font=small)
 
-        self.message = tk.Label(page, text=READY, font=big, wraplength=430, **label)
+        self.message = tk.Label(page, text=READY, font=big, wraplength=1, **label)
         self.message.pack(fill="x", pady=(10, 0))
         self.numbers = tk.Label(page, font=("Segoe UI", 9), **{**label, "fg": MUTED})
         self.numbers.pack(fill="x", pady=(2, 8))
@@ -124,6 +142,8 @@ class DoPage:
         self.main = tk.Button(self.writing, text="Start", command=self.send, bg=ACCENT, fg="white", width=7,
                               activeforeground="white", relief="flat", font=("Segoe UI", 11, "bold"), pady=3)
         self.main.pack(side="right", padx=(8, 0))
+        self.speak = tk.Button(self.writing, text="Speak", command=self.listen, font=font, padx=8, pady=2, **plain)
+        self.speak.pack(side="right", padx=(8, 0))
         self.entry = tk.Entry(self.writing, font=big, relief="solid", bd=1)
         self.entry.pack(side="left", fill="x", expand=True, ipady=4)
         self.entry.bind("<Return>", lambda _event: self.send())
@@ -139,6 +159,9 @@ class DoPage:
         self.fresh.pack(side="right")
         tk.Label(page, text="Move the mouse or press a key to pause it. Ctrl+Alt+N brings this window up.",
                  font=("Segoe UI", 9), **{**label, "fg": MUTED}).pack(fill="x", pady=(10, 0))
+        self.history.bind("<Configure>", lambda e: self.message.configure(wraplength=max(200, e.width)))
+        self.write(EXAMPLES, "step")
+        self.fresh_history = True
         page.bind("<Configure>", lambda _event: self.root.after_idle(windows.keep_on_screen, self.root))
 
     @property
@@ -147,6 +170,9 @@ class DoPage:
 
     def write(self, text, tag=""):
         self.history.configure(state="normal")
+        if self.fresh_history:
+            self.history.delete("1.0", "end")
+            self.fresh_history = False
         self.history.insert("end", ("\n" if self.history.index("end-1c") != "1.0" else "") + text, tag)
         self.history.configure(state="disabled")
         self.history.see("end")
@@ -158,14 +184,23 @@ class DoPage:
         items.delete(0, "end")
         idle = "disabled" if self.running else "normal"
         for name, command in sorted(self.settings.tasks.items()):
-            items.add_command(label=f"Run: {name}", state=idle, command=lambda c=command: self.start(c))
+            items.add_command(label=f"Run: {name}", state=idle, command=lambda c=command: self.run_saved(c))
         if self.settings.tasks:
             remove = tk.Menu(items, tearoff=False)
             for name in sorted(self.settings.tasks):
                 remove.add_command(label=name, command=lambda n=name: self.forget_task(n))
             items.add_cascade(label="Remove a saved task", menu=remove)
             items.add_separator()
-        items.add_command(label="Save the text below as a task", command=self.save_task)
+        items.add_command(label="Save as a task", command=self.save_task)
+        items.add_command(label="Run later", command=self.run_later)
+        if self.settings.later:
+            cancel = tk.Menu(items, tearoff=False)
+            for entry in self.settings.later:
+                label = f"{datetime.fromisoformat(entry[0]):%d %b %H:%M}  {entry[1][:40]}"
+                cancel.add_command(label=label, command=lambda e=entry: self.cancel_later(e))
+            items.add_cascade(label="Cancel a later task", menu=cancel)
+        items.add_command(label="Save what it did as a guide", command=self.save_guide,
+                          state=idle if self.result else "disabled")
         items.add_command(label=f"Undo file changes ({len(self.files.changes)})", command=self.undo_files,
                           state=idle if self.files.changes else "disabled")
         items.add_separator()
@@ -174,11 +209,13 @@ class DoPage:
         items.add_command(label="Clear activity log", command=self.clear_log)
 
     def save_task(self):
-        command = self.entry.get().strip()
+        command = self.entry.get().strip() or self.command
         if not command:
             self.message.configure(text="Type the command first, then save it.")
             return
-        name = simpledialog.askstring("Save task", "Name for this task:", parent=self.root)
+        name = simpledialog.askstring(
+            "Save task", f"{command[:200]}\n\nTip: a word in {{braces}} is asked for each time it runs.\n\n"
+            "Name for this task:", parent=self.root)
         if name and name.strip():
             self.keep_task(name.strip()[:40], command)
 
@@ -189,6 +226,69 @@ class DoPage:
     def forget_task(self, name):
         self.settings.tasks.pop(name, None)
         self._save_settings(f'Removed "{name}".')
+
+    def run_saved(self, command):
+        values = {}
+        for name in tasks.blanks(command):
+            value = simpledialog.askstring("Fill in", f"{name}:", parent=self.root)
+            if not value:
+                return
+            values[name] = value
+        self.start(tasks.fill(command, values))
+
+    def run_later(self):
+        command = self.entry.get().strip()
+        if not command:
+            self.message.configure(text="Type the command first, then choose a time.")
+            return
+        text = simpledialog.askstring("Run later", "Minutes from now, such as 20, or a time, such as 18:30.\n"
+                                      "This window must be open then. It asks before it starts.", parent=self.root)
+        if text:
+            self.add_later(command, text)
+
+    def add_later(self, command, text):
+        try:
+            due = tasks.when(text)
+        except ValueError as error:
+            self.message.configure(text=str(error))
+            return
+        self.settings.later.append([due.isoformat(timespec="seconds"), command])
+        self.entry.delete(0, "end")
+        self._save_settings(f"It will ask to start at {due:%H:%M}.")
+
+    def cancel_later(self, entry):
+        if entry in self.settings.later:
+            self.settings.later.remove(entry)
+            self._save_settings("Cancelled.")
+
+    def offer_due(self):
+        """When a later task is due, ask. Nothing starts on its own."""
+        now = datetime.now().isoformat()
+        entry = next((e for e in self.settings.later if e[0] <= now), None)
+        if self.running or self.asking or not entry:
+            return
+        self.settings.later.remove(entry)
+        self._save_settings("")
+        self.due, self.asking = entry[1], "later"
+        self.show_page()
+        self.message.configure(text=f"It is time for this task. Start it?\n{self.due[:200]}")
+        self.yes.configure(text="Start it")
+        self.approval.pack(fill="x", pady=(0, 12), before=self.writing)
+        self.root.deiconify()
+        self.root.lift()
+
+    def save_guide(self):
+        path = filedialog.asksaveasfilename(parent=self.root, title="Save the guide", defaultextension=".md",
+                                            filetypes=[("Markdown", "*.md")], initialfile="Guide.md")
+        if path:
+            self.write_guide(path)
+
+    def write_guide(self, path):
+        try:
+            Path(path).write_text(tasks.guide(self.command, self.steps, self.result), "utf-8")
+            self.message.configure(text="Guide saved. It includes the text that was typed, so check it before sharing.")
+        except OSError as error:
+            self.message.configure(text=f"Could not save: {error.strerror}.")
 
     def _save_settings(self, message):
         try:
@@ -218,30 +318,47 @@ class DoPage:
         window.resizable(False, False)
         font = ("Segoe UI", 11)
         steps, dollars = tk.StringVar(value=self.settings.steps), tk.StringVar(value=f"{self.settings.dollars:g}")
+        month = tk.StringVar(value=f"{self.settings.month_dollars:g}")
+        blocked = tk.StringVar(value=", ".join(self.settings.blocked))
+        careful = tk.BooleanVar(value=self.settings.careful)
+        aloud = tk.BooleanVar(value=self.settings.read_aloud)
         model = tk.StringVar(value=self.settings.model or DEFAULT_MODEL)
-        for row, (text, value) in enumerate((("Most steps per command", steps), ("Most dollars per command", dollars))):
+        for row, (text, value) in enumerate((
+                ("Most steps per command", steps), ("Most dollars per command", dollars),
+                ("Most dollars per month", month), ("Apps it may never use", blocked))):
             tk.Label(window, text=text, bg=PAPER, fg=INK, font=font).grid(row=row, column=0, sticky="w", pady=4)
             tk.Entry(window, textvariable=value, width=20, font=font, relief="solid", bd=1).grid(
                 row=row, column=1, sticky="e", padx=(12, 0), pady=4)
-        tk.Label(window, text="AI model", bg=PAPER, fg=INK, font=font).grid(row=2, column=0, sticky="w", pady=4)
+        tk.Label(window, text="AI model", bg=PAPER, fg=INK, font=font).grid(row=4, column=0, sticky="w", pady=4)
         ttk.Combobox(window, textvariable=model, values=list(PRICES), state="readonly", width=19, font=font).grid(
-            row=2, column=1, sticky="e", padx=(12, 0), pady=4)
+            row=4, column=1, sticky="e", padx=(12, 0), pady=4)
+        for row, (text, value) in enumerate((("Ask me before every action", careful), ("Read results aloud", aloud)), 5):
+            tk.Checkbutton(window, text=text, variable=value, bg=PAPER, fg=INK, activebackground=PAPER,
+                           selectcolor=PAPER, font=font).grid(row=row, column=0, columnspan=2, sticky="w")
+        tk.Label(window, text=f"Spent this month: about ${self.spending.this_month():.2f}. Separate app names "
+                 "with commas.", bg=PAPER, fg=MUTED, font=("Segoe UI", 9)).grid(
+            row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
         problem = tk.Label(window, bg=PAPER, fg=STOP_RED, font=("Segoe UI", 10), wraplength=360, justify="left")
-        problem.grid(row=3, column=0, columnspan=2, sticky="w")
+        problem.grid(row=8, column=0, columnspan=2, sticky="w")
 
         def save():
             try:
                 self.settings.set_limits(steps.get(), dollars.get())
+                self.settings.set_month(month.get())
             except ValueError as error:
-                known = str(error).startswith(("Steps", "The spending"))
+                known = str(error).startswith(("Steps", "The "))
                 problem.configure(text=str(error) if known else "Use numbers only.")
                 return
             self.settings.model = model.get()
+            self.settings.blocked = [name.strip() for name in blocked.get().split(",") if name.strip()]
+            self.settings.careful, self.settings.read_aloud = careful.get(), aloud.get()
+            if not aloud.get():
+                self.speaker.hush()
             self._save_settings("Settings saved. A new model is used from the next new task.")
             window.destroy()
 
         tk.Button(window, text="Save", command=save, bg=ACCENT, fg="white", activeforeground="white", relief="flat",
-                  font=("Segoe UI", 11, "bold"), padx=16, pady=4).grid(row=4, column=1, sticky="e", pady=(10, 0))
+                  font=("Segoe UI", 11, "bold"), padx=16, pady=4).grid(row=9, column=1, sticky="e", pady=(10, 0))
         window.bind("<Escape>", lambda _event: window.destroy())
         windows.hide_from_screenshots(window)
         return window
@@ -269,7 +386,8 @@ class DoPage:
         self.folder.configure(text="Folder", state="normal" if self.choice.get() == ANY else "disabled")
         self.history.configure(state="normal")
         self.history.delete("1.0", "end")
-        self.history.configure(state="disabled")
+        self.write(EXAMPLES, "step")
+        self.fresh_history = True
         self.message.configure(text=READY)
         self.numbers.configure(text="")
 
@@ -304,6 +422,8 @@ class DoPage:
         if not self.agreed and not messagebox.askokcancel("Before it starts", CONSENT, parent=self.root):
             return
         self.agreed = True
+        self.speaker.hush()
+        self.command, self.result, self.steps = command, "", []
         self.entry.delete(0, "end")
         self.write(command, "you")
         self.control = RunControl()
@@ -329,12 +449,44 @@ class DoPage:
             self.message.configure(text="Continuing...")
 
     def answer(self, value):
-        self.answers.put(value)
+        if self.asking != "later":
+            self.answers.put(value)
+            return
+        self.asking = ""
+        self.approval.pack_forget()
+        self.message.configure(text=READY)
+        if value:
+            self.start(self.due)
+
+    def listen(self):
+        """Put one spoken sentence in the text box, where the user can correct it first."""
+        if self.listening:
+            return
+        self.listening = True
+        self.speaker.hush()
+        self.speak.configure(text="Listening", state="disabled")
+
+        def work():
+            try:
+                self.tell("heard", voice.listen(), "")
+            except (voice.VoiceError, OSError) as error:
+                self.tell("heard", "", str(error))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_page(self):
+        if self.mode.get() != "do":
+            self.mode.set("do")
+            self.switch()
 
     def shortcut(self):
         """Ctrl+Alt+N: come to the front, ready to type."""
         windows.show(windows._handle(self.root))
         self.entry.focus_force()
+
+    def check_stop(self):
+        if self.control and self.control.stopped:
+            raise Stopped(self.control.stop_reason)
 
     # The task, on its own thread
 
@@ -378,6 +530,8 @@ class DoPage:
 
     def acting(self, action, target):
         self.last_window = target.window
+        app = target.app.removesuffix(".exe").capitalize()
+        self.steps.append((app, tasks.instruction(action, target)))
         self.tell("step", describe(action, target))
         self.log.add(f"{describe(action, target)} in {target.app}")
 
@@ -396,14 +550,22 @@ class DoPage:
         if self.last_window and windows.exists(self.last_window):
             windows.show(self.last_window)
 
+    def _spend(self, dollars):
+        try:
+            self.spending.add(dollars)
+        except OSError:
+            pass
+
     def _agent(self, driver, control, name, opener):
         extra = {}
         if opener:
-            extra = {"open_app": (OPEN_APP, opener.open), "show_plan": (SHOW_PLAN, self.show_plan)}
+            extra = {"open_app": (OPEN_APP, opener.open), "show_plan": (SHOW_PLAN, self.show_plan),
+                     "read_window": (READ_WINDOW, driver.read_window)}
             extra |= {tool["name"]: (tool, getattr(self.files, tool["name"])) for tool in FILE_TOOLS}
         if self.agent is None:
             self.agent = Agent(driver, control, name, self.ask, client=self.client,
-                               model=os.environ.get("SCREEN_TUTOR_MODEL") or self.settings.model or None)
+                               model=os.environ.get("SCREEN_TUTOR_MODEL") or self.settings.model or None,
+                               look_only=driver.look_only)
         agent = self.agent
         agent.driver, agent.control = driver, control
         if opener:
@@ -412,6 +574,8 @@ class DoPage:
         agent.progress = lambda steps, spent: self.tell("numbers", steps, limits.steps, spent)
         agent.waiting = lambda: self.tell("say", "Paused. Send a message or press Continue.")
         agent.resumed = self.back_to_work
+        agent.left = lambda: self.settings.month_dollars - self.spending.this_month()
+        agent.spent = self._spend
         return agent
 
     def work(self, command, choice, control):
@@ -419,22 +583,26 @@ class DoPage:
         try:
             with Watch(control) as watch:
                 allowed, any_app, name = self.allowed, choice == ANY, "the practice sheet"
-                if not any_app:
+                look = choice == LOOK
+                control.shares_mouse = not look
+                if choice == PRACTICE:
                     self.last_window, pid = self.open_practice(control)
                     allowed = {pid}
                 self.back_to_work()
                 driver = Driver(control, watch, allowed, self.approve,
                                 on_target=lambda x, y: self.tell("point", x, y), on_action=self.acting,
                                 approve_app=self.approve_app if any_app else None,
-                                make_room=lambda *points: windows.move_off(self.handle, points))
+                                make_room=lambda *points: windows.move_off(self.handle, points),
+                                blocked=self.settings.blocked, careful=self.settings.careful, look_only=look)
                 agent = self._agent(driver, control, name, AppOpener(driver) if any_app else None)
                 while self.early:
                     agent.add_note(self.early.pop(0))
-                if self.files.root:
+                if self.files.root and any_app:
                     command += f"\n\n(You may use the file tools in this folder: {self.files.root})"
                 outcome = agent.run(command)
                 cost = f"{outcome.steps} steps. About ${outcome.cost:.2f}."
                 heading = {"done": "Done.", "blocked": "Could not finish.", "stopped": "Stopped."}[outcome.status]
+                self.result = outcome.message
                 self.tell("end", f"{heading} {outcome.message}", cost)
                 self.log.add(f"Task ended: {outcome.status}. {cost}")
         except Stopped as reason:
@@ -480,6 +648,8 @@ class DoPage:
                 self.asking = ""
                 self.approval.pack_forget()
                 self.message.configure(text="Working...")
+            elif kind == "heard":
+                self.heard(*values)
             elif kind == "end":
                 self.finish(*values)
         paused = bool(self.control and self.control.paused and not self.control.stopped and not self.asking)
@@ -488,12 +658,25 @@ class DoPage:
         if self.control and self.control.stopped:
             self.message.configure(text="Stopping...")
         self.go.configure(state="normal" if paused else "disabled")
+        self.offer_due()
         self.root.after(40, self.poll)
+
+    def heard(self, text, problem):
+        self.listening = False
+        self.speak.configure(text="Speak", state="normal")
+        if text:
+            space = " " if self.entry.get().strip() else ""
+            self.entry.insert("end", space + text)
+            self.entry.focus_force()
+        else:
+            self.message.configure(text=problem or "Nothing was heard. Try again.")
 
     def finish(self, message, numbers):
         self.control = None
         self.highlight.clear()
         self.write(message)
+        if self.settings.read_aloud:
+            self.speaker.say(message)
         self.message.configure(text="Send a follow-up, or press New task." if self.agent else READY)
         self.numbers.configure(text=numbers)
         self.main.configure(text="Start")
@@ -508,6 +691,7 @@ class DoPage:
 
     def close(self):
         self.stop()
+        self.speaker.hush()
         if self.sheet:
             self.sheet.close()
 
@@ -544,4 +728,8 @@ def add_do_it_mode(root, tutor_app, client=None):
     root.protocol("WM_DELETE_WINDOW", close)
     tutor_app.other_shortcut = page.shortcut
     page.mode, page.switch = mode, switch
+    tutor = tutor_app.tutor
+    if hasattr(tutor, "spent"):
+        tutor.spent = lambda model, usage: page._spend(cost_of(model, usage)) if model in PRICES else None
+        tutor.allowed = lambda: page.spending.this_month() < page.settings.month_dollars
     return page

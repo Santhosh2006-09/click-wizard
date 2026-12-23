@@ -154,6 +154,46 @@ def _control(find_element):
         return "", "", False
 
 
+MAX_WINDOW_TEXT = 20_000
+READABLE = {"text", "edit", "document", "button", "check box", "hyperlink", "list item", "menu item",
+            "radio button", "tab item", "tree item", "data item", "header item"}
+
+
+def window_text(window) -> str:
+    """Text of the controls in a window that are on screen, without password boxes."""
+    try:
+        automation, client = _automation()
+        wanted = automation.CreateCacheRequest()
+        for detail in (30003, 30005, 30019, 30022):  # kind, name, is password, is off screen
+            wanted.AddProperty(detail)
+        root = automation.ElementFromHandle(wintypes.HWND(window))
+        found = root.FindAllBuildCache(4, automation.ControlViewCondition, wanted)
+        lines, size = [], 0
+        for i in range(min(found.Length, 3000)):
+            element = found.GetElement(i)
+            kind = CONTROL_KINDS.get(element.CachedControlType, "")
+            if element.CachedIsPassword or element.CachedIsOffscreen or kind not in READABLE:
+                continue
+            text = (_document_text(element, client) if kind in ("edit", "document") else "") or element.CachedName
+            text = (text or "").strip()
+            if text and (not lines or text != lines[-1]):
+                lines.append(text)
+                size += len(text)
+            if size > MAX_WINDOW_TEXT:
+                break
+        return "\n".join(lines)[:MAX_WINDOW_TEXT]
+    except (COMError, OSError, ValueError):
+        return ""
+
+
+def _document_text(element, client):
+    try:
+        pattern = element.GetCurrentPattern(10014)
+        return pattern.QueryInterface(client.IUIAutomationTextPattern).DocumentRange.GetText(MAX_WINDOW_TEXT)
+    except (COMError, OSError, ValueError):
+        return ""
+
+
 def at_point(x, y) -> Target:
     return _describe(user32.WindowFromPoint(wintypes.POINT(x, y)),
                      lambda automation, client: automation.ElementFromPoint(client.tagPOINT(x, y)))

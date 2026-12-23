@@ -37,3 +37,21 @@ def test_log_keeps_one_line_each_and_clears():
     log.clear()
     log.clear()
     assert not log.path.exists()
+
+
+def test_spending_adds_up_by_month():
+    from screentutor.store import Spending
+
+    spending = Spending()
+    spending.add(0.25)
+    spending.add(0.5)
+    assert Spending().this_month() == 0.75
+    spending.path.write_text("damaged")
+    assert spending.this_month() == 0
+
+
+def test_every_setting_survives_a_restart():
+    settings = Settings(careful=True, read_aloud=True, blocked=["WhatsApp"], month_dollars=5,
+                        later=[["2026-12-25T09:00:00", "Tidy up"]])
+    settings.save()
+    assert Settings.load() == settings

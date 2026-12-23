@@ -69,11 +69,15 @@ def build_prompt(goal: str, history: list[str], size: tuple[int, int]) -> str:
 class AITutor:
     def __init__(self, client=None, model: str | None = None):
         self.client = client
+        self.spent = lambda _model, _usage: None  # told what each step used
+        self.allowed = lambda: True  # false once the monthly limit is reached
         self.model = model or os.environ.get("SCREEN_TUTOR_MODEL", DEFAULT_MODEL)
 
     def next_step(self, goal: str, history: list[str], screenshot: Image.Image) -> Step:
         import anthropic
 
+        if not self.allowed():
+            raise TutorError("You reached your monthly spending limit. Change it in Do it for me, under More.")
         size = fit_size(*screenshot.size)
         image = screenshot.convert("RGB")
         if size != image.size:
@@ -118,6 +122,7 @@ class AITutor:
             # The SDK raises these when it finds no credentials at all.
             raise TutorError("No API key found. See the README, or use --demo.") from error
 
+        self.spent(self.model, response.usage)
         if response.stop_reason == "refusal":
             raise TutorError("The AI declined to help with this screen.")
         reply = response.parsed_output

@@ -90,6 +90,25 @@ def _ask(reason):
     return Verdict(Decision.ASK, reason)
 
 
+PROGRAMS = {"word": "winword", "powerpoint": "powerpnt", "file explorer": "explorer",
+            "edge": "msedge", "paint": "mspaint", "settings": "systemsettings"}
+
+
+def plain(name) -> str:
+    name = re.sub(r"[\u200b-\u200f\ufeff]", "", name).lower().strip()
+    return re.sub(r"^(microsoft|google) ", "", name)
+
+
+def is_window_of(target, name) -> bool:
+    """Match on the program, or on the app name that ends most window titles."""
+    if target.window_class == "Progman":  # the desktop
+        return False
+    name = plain(name)
+    program = target.app.removesuffix(".exe")
+    return (program == PROGRAMS.get(name, name.replace(" ", ""))
+            or plain(re.split(r"\s[-\u2013\u2014]\s", target.title)[-1]) == name)
+
+
 def _never(target) -> str:
     """Why this window can never be used, or an empty string."""
     if target.elevated:

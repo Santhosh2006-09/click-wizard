@@ -52,7 +52,7 @@ def test_a_linked_folder_is_not_a_way_out(desk):
     link.rmdir()
 
 
-@pytest.mark.parametrize("name", ["run.bat", "x.PS1", "a.lnk", "b.exe", "a.txt:hidden", "nul", "bad?.txt", "x.bat."])
+@pytest.mark.parametrize("name", ["run.bat", "tool.py", "x.PS1", "a.lnk", "b.exe", "a.txt:hidden", "nul", "bad?.txt", "x.bat."])
 def test_programs_and_odd_names_are_refused(desk, name):
     with pytest.raises(Refused):
         desk.write_file(name, "x")
@@ -110,7 +110,7 @@ def test_reading_kinds_of_text(desk):
     (desk.root / "photo.png").write_bytes(b"\x89PNG\0\0")
     (desk.root / "long.txt").write_text("x" * 30_000)
     assert desk.read_file("u16.txt") == desk.read_file("old.txt") == "caf\u00e9"
-    assert "30000 characters" in desk.read_file("long.txt")
+    assert "30000 characters" in desk.read_file("long.txt") and len(desk.read_file("long.txt", 20_000)) == 10_000
     with pytest.raises(Refused, match="not a text file"):
         desk.read_file("photo.png")
 

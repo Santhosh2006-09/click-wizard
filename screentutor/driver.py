@@ -7,7 +7,7 @@ from PIL import Image, ImageGrab
 
 from . import inspector, windows
 from .geometry import fit_size
-from .policy import Action, Decision, can_be_allowed, decide
+from .policy import Action, Decision, Verdict, can_be_allowed, decide, is_window_of
 
 MAX_WAIT_SECONDS = 10
 MAX_SCROLL = 20
@@ -37,10 +37,13 @@ class Driver:
     """Points are in pixels of the screenshots that `screenshot` returns."""
 
     def __init__(self, control, watch, allowed, approve=None, on_target=None, on_action=None,
-                 approve_app=None, make_room=None):
+                 approve_app=None, make_room=None, blocked=(), careful=False, look_only=False):
         self.control, self.watch = control, watch
         self.allowed = allowed  # shared, so an approval lasts for the whole conversation
         self.declined = set()
+        self.blocked = tuple(blocked)  # app names the user never wants touched
+        self.careful = careful  # ask before every click, key and piece of text
+        self.look_only = look_only
         self.approve_app = approve_app  # app name -> bool; None means no other app may be used
         self.make_room = make_room or (lambda *_points: None)  # moves our window off these points
         self.approve = approve or (lambda _action, _target, _reason: False)
@@ -94,7 +97,13 @@ class Driver:
             target = look()
             if approved == target:
                 return target
+            if self.look_only:
+                raise Refused("The user only wants you to look.")
+            if self.is_blocked(target):
+                raise Refused("The user has blocked that app.")
             verdict = decide(action, target, self.allowed, os.getpid())
+            if self.careful and verdict.decision is Decision.RUN and action.kind not in ("move", "scroll"):
+                verdict = Verdict(Decision.ASK, "You chose to approve every action.")
             if verdict.decision is Decision.REFUSE:
                 raise Refused(verdict.reason)
             if verdict.decision is Decision.ASK_APP:
@@ -112,10 +121,26 @@ class Driver:
             approved = target
         raise Refused("The screen kept changing.")
 
+    def is_blocked(self, target):
+        return any(is_window_of(target, name) for name in self.blocked)
+
+    def read_window(self) -> str:
+        """The text in the front window, as the app describes it to Windows."""
+        self.control.check()
+        target = inspector.at_focus()
+        if self.look_only or target.pid == os.getpid():
+            raise Refused("Click the window you want to read first.")
+        self.use_app(target)
+        self.control.check()
+        text = inspector.window_text(target.window)
+        return f"{target.title}\n{text}" if text else "That app does not share its text. Use a screenshot."
+
     def use_app(self, target):
         """Make sure the user has allowed this window's program."""
         if target.app in self.allowed or target.pid in self.allowed:
             return
+        if self.is_blocked(target):
+            raise Refused("The user has blocked that app.")
         if not can_be_allowed(target):
             raise Refused("That app is off limits.")
         self.ask_for_app(target.app)

@@ -18,6 +18,11 @@ def home() -> Path:
 class Settings:
     steps: int = 40
     dollars: float = 1.0
+    month_dollars: float = 20.0
+    careful: bool = False  # ask before every action
+    read_aloud: bool = False
+    blocked: list = field(default_factory=list)  # app names
+    later: list = field(default_factory=list)  # [when, command], with when as an ISO time
     model: str = ""  # empty means the default
     tasks: dict = field(default_factory=dict)  # name -> command
 
@@ -30,6 +35,10 @@ class Settings:
             loaded.set_limits(loaded.steps, loaded.dollars)
             loaded.tasks = {str(k): str(v) for k, v in dict(loaded.tasks).items()}
             loaded.model = str(loaded.model)
+            loaded.set_month(loaded.month_dollars)
+            loaded.careful, loaded.read_aloud = bool(loaded.careful), bool(loaded.read_aloud)
+            loaded.blocked = [str(name) for name in list(loaded.blocked)]
+            loaded.later = [[datetime.fromisoformat(when).isoformat(), str(what)] for when, what in loaded.later]
             return loaded
         except (OSError, ValueError, TypeError, AttributeError):
             return cls()  # missing or damaged: start again with safe limits
@@ -42,11 +51,42 @@ class Settings:
             raise ValueError("The spending limit must be from $0.05 to $20.")
         self.steps, self.dollars = steps, dollars
 
+    def set_month(self, dollars):
+        dollars = float(dollars)
+        if not 0 <= dollars <= 1000:
+            raise ValueError("The monthly limit must be from $0 to $1000.")
+        self.month_dollars = dollars
+
     def save(self):
         home().mkdir(parents=True, exist_ok=True)
         new = home() / "settings.new"
         new.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), "utf-8")
         new.replace(home() / "settings.json")
+
+
+class Spending:
+    """Dollars spent each month, by this PC's own count."""
+
+    def __init__(self):
+        self.path = home() / "spending.json"
+
+    def _months(self):
+        try:
+            return {str(k): float(v) for k, v in json.loads(self.path.read_text("utf-8")).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def this_month(self) -> float:
+        return self._months().get(f"{datetime.now():%Y-%m}", 0.0)
+
+    def add(self, dollars):
+        months = self._months()
+        month = f"{datetime.now():%Y-%m}"
+        months[month] = months.get(month, 0.0) + dollars
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        new = self.path.with_suffix(".new")
+        new.write_text(json.dumps(months, indent=2), "utf-8")
+        new.replace(self.path)
 
 
 class Log:

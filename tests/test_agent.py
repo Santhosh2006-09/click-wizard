@@ -225,3 +225,22 @@ def test_a_full_conversation_stops(world):
     world.run([finish()], [finish()])
     world.agent.pictures = 30_000_000
     assert "New task" in world.agent.run("More").message
+
+
+def test_look_only_offers_no_way_to_act(world):
+    outcome = world.run([act("screenshot"), act("left_click", coordinate=[1, 2])], [finish(message="A chart.")],
+                        look_only=True)
+    computer = next(t for t in world.requests[0]["tools"] if t["type"] == "computer_toolset_20260801")
+    off = {n for n, c in computer["configs"].items() if not c.get("enabled", True)}
+    assert {"left_click", "type", "key", "left_click_drag", "scroll"} <= off and "screenshot" not in off
+    assert outcome.status == "done" and world.driver.did == ["screenshot"]
+
+
+def test_monthly_limit(world):
+    world.run([finish()], [finish()])
+    spent = []
+    world.agent.spent, world.agent.left = spent.append, lambda: 0.0
+    assert "monthly" in world.agent.run("More").message and len(world.requests) == 1
+    world.agent.left = lambda: 5.0
+    world.agent.run("More")
+    assert spent == [pytest.approx(0.0074)]

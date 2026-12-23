@@ -1,12 +1,12 @@
 # Screen Tutor
 
-Ask how to do something in a Windows app, and Screen Tutor shows you where to click, one step at a time. You do every click yourself, so you learn the software instead of watching something else use it.
+Screen Tutor helps with Windows apps in two ways. **Teach me** shows you where to click, one step at a time. **Do it for me** uses your apps and files to finish a task while you watch.
 
 ![Screen Tutor highlighting the PivotTable button in a practice spreadsheet](docs/demo.png)
 
 ## Try the demo
 
-The demo is a scripted lesson in a small practice spreadsheet. It needs no API key and sends nothing over the internet. You need Windows 10 (version 2004 or later) or Windows 11, and Python 3.10 or later.
+The demo is a scripted lesson in a small practice spreadsheet. It needs no API key and sends nothing over the internet. You need Windows 10 (version 2004 or later) or Windows 11, and Python 3.12 or later.
 
 ```powershell
 git clone https://github.com/Santhosh2006-09/screen-tutor.git
@@ -16,7 +16,7 @@ python -m venv .venv
 .venv\Scripts\python -m screentutor --demo
 ```
 
-## Use it with your own apps
+## Teach me: use it with your own apps
 
 The full version sends screenshots to the Claude API, which charges for each step. Sign in once, or set an API key:
 
@@ -31,15 +31,27 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 To use a different model, set `SCREEN_TUTOR_MODEL`.
 
-## Do it for me (in progress)
+## Do it for me
 
-In this mode you type a command and the app carries it out with your mouse and keyboard while you watch. For now it can only use the practice sheet or a Notepad window you choose. It has been tested with simulated AI replies, not yet with the live AI. The [PRD](docs/PRD.md) describes where it is going.
+![The Do it for me window asking to use Excel](docs/do-it.png)
+
+**This mode is new. It has been tested with scripted AI replies, not yet with the live AI.** Start with the practice sheet or files you don't mind losing.
 
 1. Start the app as above and choose **Do it for me**.
-2. Choose what it may use, type a command and press **Start**.
-3. Press **Ctrl+Alt+Q** to stop it. Move the mouse or press a key to pause it.
+2. Type or speak a request and press **Start**. To work with files, press **Folder** first and choose one.
+3. Say yes or no when it asks to use an app or do something risky.
+4. Move the mouse to pause it. Press **Ctrl+Alt+Q** to stop it.
 
-It asks before risky actions, and always refuses password boxes, terminals and administrator apps. It stops after 40 steps or about $1. Notepad reopens your earlier tabs, so save anything important before you let it use Notepad.
+You can send new instructions while it works, and follow-ups afterwards. It can also:
+
+- Read and search PDF, Word, Excel, PowerPoint and text files
+- Move and rename files, with undo
+- Answer questions about your screen without touching anything
+- Save tasks, including blanks to fill in such as `{subject}`, and offer to run one later
+- Turn what it did into a written guide
+- Read results aloud
+
+It always refuses password boxes, payments, terminals and administrator apps. It stops after 40 steps or about $1 per command, and $20 a month. You can change these under **More**, then **Settings**. The [PRD](docs/PRD.md) explains the rules and what is still untested.
 
 To watch the controls run a scripted task with no AI:
 
@@ -51,9 +63,9 @@ To watch the controls run a scripted task with no AI:
 
 **Teach me:** each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider.
 
-**Do it for me:** screenshots of your whole main screen are sent throughout the task. It asks for your consent first.
+**Do it for me:** screenshots of your whole main screen are sent throughout the task. If you choose a folder, its file names and the files the AI opens are sent too. It asks for your consent first. Speech is handled by Windows on your PC. Settings and an activity log are kept in `%LOCALAPPDATA%\ScreenTutor`.
 
-Close anything private before using either mode. Screen Tutor doesn't save screenshots, and the tutor never clicks or types. The practice run sends nothing over the internet.
+Close anything private before using either mode. Screen Tutor doesn't save screenshots, and Teach me never clicks or types. The practice run sends nothing over the internet.
 
 ## How it works
 
@@ -73,12 +85,16 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 | `screentutor/control.py`, `watch.py` | Stop, pause and noticing the user's own input |
 | `screentutor/driver.py` | Checks each action, then clicks or types |
 | `screentutor/agent.py` | Works through a task with the AI, within step and cost limits |
+| `screentutor/apps.py` | Finds and opens apps by name |
+| `screentutor/files.py`, `documents.py` | File work in one folder, undo, search and document text |
+| `screentutor/voice.py`, `tasks.py`, `store.py` | Speech, saved tasks and guides, settings and log |
 | `screentutor/doer.py` | "Do it for me" page |
 | `screentutor/autopilot.py` | Scripted practice run |
 
 ## Limits
 
 - It only sees the main monitor.
+- The list of risky button names is in English, so in other languages turn on **Ask me before every action**.
 - The AI can misread a screen or point to the wrong place, so read each step before you follow it.
 
 ## Tests
@@ -88,7 +104,7 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 .venv\Scripts\python -m pytest
 ```
 
-The live tests use your real mouse and keyboard for about a minute, so keep your hands off:
+The live tests use your real mouse and keyboard for about two minutes, so keep your hands off:
 
 ```powershell
 .venv\Scripts\python -m pytest -m live
