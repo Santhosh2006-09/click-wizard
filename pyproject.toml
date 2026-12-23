@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Ask how to do something in a Windows app and get shown where to click, one step at a time."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["anthropic>=2.25,<3", "pillow>=11", "pydantic>=2"]
+dependencies = ["anthropic>=2.25,<3", "comtypes>=1.4", "pillow>=11", "pydantic>=2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -21,3 +21,5 @@ packages = ["screentutor"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = ["live: moves the real mouse and keyboard; run with -m live"]

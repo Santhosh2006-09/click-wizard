@@ -54,3 +54,83 @@ def listen_for_hotkey(callback, unavailable):
                 callback()
 
     threading.Thread(target=loop, daemon=True).start()
+
+
+# Mouse and keyboard input. The tag marks events as ours, not the user's.
+INPUT_TAG = 0x53545554
+MOVE, ABSOLUTE = 0x0001, 0x8000
+BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
+WHEEL, SIDE_WHEEL = 0x0800, 0x1000
+KEY_EXTENDED, KEY_UP, KEY_UNICODE = 0x0001, 0x0002, 0x0004
+SM_SWAPBUTTON = 23
+
+KEYS = {
+    "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "enter": 0x0D, "tab": 0x09, "esc": 0x1B,
+    "space": 0x20, "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "home": 0x24,
+    "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "left": 0x25, "up": 0x26, "right": 0x27,
+    "down": 0x28, **{f"f{n}": 0x6F + n for n in range(1, 13)},
+    **{c: ord(c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"},
+}
+EXTENDED = {"delete", "insert", "home", "end", "pageup", "pagedown", "left", "up", "right", "down"}
+
+
+class _Mouse(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
+                ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+
+class _Key(ctypes.Structure):
+    _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+
+class _Union(ctypes.Union):
+    _fields_ = [("mouse", _Mouse), ("key", _Key)]
+
+
+class Input(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _Union)]
+
+
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
+
+
+def mouse_input(flags, x=0, y=0, data=0, tag=INPUT_TAG):
+    return Input(0, _Union(mouse=_Mouse(x, y, data & 0xFFFFFFFF, flags, 0, tag)))
+
+
+def key_input(name, up=False, tag=INPUT_TAG):
+    flags = (KEY_UP if up else 0) | (KEY_EXTENDED if name in EXTENDED else 0)
+    return Input(1, _Union(key=_Key(KEYS[name], 0, flags, 0, tag)))
+
+
+def text_input(unit, up=False):
+    return Input(1, _Union(key=_Key(0, unit, KEY_UNICODE | (KEY_UP if up else 0), 0, INPUT_TAG)))
+
+
+def send(*events) -> bool:
+    batch = (Input * len(events))(*events)
+    return user32.SendInput(len(events), batch, ctypes.sizeof(Input)) == len(events)
+
+
+def screen_size():
+    return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def cursor():
+    point = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(point))
+    return point.x, point.y
+
+
+def buttons_swapped():
+    return bool(user32.GetSystemMetrics(SM_SWAPBUTTON))
+
+
+def bring_back(window):
+    """Return the keyboard to a window after the user answered a question."""
+    user32.SetForegroundWindow(wintypes.HWND(window))
+
+
+def set_name(widget, name):
+    user32.SetWindowTextW(wintypes.HWND(widget.winfo_id()), name)

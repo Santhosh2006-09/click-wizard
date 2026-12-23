@@ -1,7 +1,10 @@
 """A small fake spreadsheet, so the tutor can be tried without an API key."""
 
+import json
+import os
 import tkinter as tk
 
+from . import windows
 from .tutor import Step
 
 GOAL = "How do I make a pivot table?"
@@ -13,7 +16,7 @@ class PracticeSheet(tk.Toplevel):
     def __init__(self, master):
         super().__init__(master, bg="#ffffff")
         self.title("Practice sheet")
-        self.geometry("760x460+80+80")
+        self.geometry("760x640+80+80")
         self.done: set[str] = set()
 
         tabs = tk.Frame(self, bg="#1f6f4a")
@@ -44,6 +47,15 @@ class PracticeSheet(tk.Toplevel):
         self.result = tk.Label(self, bg="white", fg="#17231d", justify="left",
                                font=("Consolas", 11))
         self.result.pack(anchor="nw", padx=24)
+        tk.Label(self, text="Notes", bg="white", fg="#17231d", font=("Segoe UI", 10)).pack(
+            anchor="nw", padx=24, pady=(12, 2))
+        self.notes = tk.Entry(self, width=48, font=("Segoe UI", 11), relief="solid", bd=1)
+        self.notes.pack(anchor="nw", padx=24)
+
+        # tkinter does not tell Windows what its controls are called.
+        self.update_idletasks()
+        for widget in (*tabs.winfo_children(), self.pivot, *self.cells):
+            windows.set_name(widget, widget["text"])
 
     def open_tab(self, name):
         if name == "Insert":
@@ -88,3 +100,32 @@ class DemoTutor:
                     text = "Not quite yet. " + text
                 return Step("step", text, box_of(widget))
         raise AssertionError("unreachable")
+
+
+def main():
+    """Run the sheet by itself and print where its controls are after each change."""
+    windows.use_real_pixels()
+    root = tk.Tk()
+    root.withdraw()
+    sheet = PracticeSheet(root)
+    sheet.protocol("WM_DELETE_WINDOW", root.destroy)
+    sheet.attributes("-topmost", True)
+    last = None
+
+    def report():
+        nonlocal last
+        shown = {"table": sheet.cells[4], "insert": sheet.insert_tab, "pivot": sheet.pivot,
+                 "notes": sheet.notes}
+        state = {"pid": os.getpid(), "done": sorted(sheet.done), "notes": sheet.notes.get(),
+                 "boxes": {k: box_of(w) for k, w in shown.items() if w.winfo_viewable()}}
+        if state != last:
+            last = state
+            print(json.dumps(state), flush=True)
+        root.after(50, report)
+
+    root.after(300, report)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

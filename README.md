@@ -31,9 +31,19 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 To use a different model, set `SCREEN_TUTOR_MODEL`.
 
+## In progress: "Do it for me"
+
+A second mode will carry out a task with your mouse and keyboard while you watch. The [PRD](docs/PRD.md) describes it. The safe controls are built, but no AI is connected to them yet. To see them run a scripted task in the practice sheet:
+
+```powershell
+.venv\Scripts\python -m screentutor --practice-run
+```
+
+It moves your real mouse, but only inside the practice sheet. Press **Ctrl+Alt+Q** to stop it. Move the mouse or press a key to pause it.
+
 ## Privacy
 
-Each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider. Close anything private first. Screen Tutor doesn't save screenshots, and it never clicks or types.
+Each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider. Close anything private first. Screen Tutor doesn't save screenshots, and the tutor never clicks or types. The practice run sends nothing over the internet.
 
 ## How it works
 
@@ -48,6 +58,11 @@ Each time you press Start, I did it, Look again, Try again or the shortcut, one 
 | `screentutor/geometry.py` | Image and screen coordinates |
 | `screentutor/windows.py` | Windows features tkinter lacks |
 | `screentutor/practice.py` | Practice spreadsheet and demo lesson |
+| `screentutor/policy.py` | Rules for what may run, must ask or is refused |
+| `screentutor/inspector.py` | Finds the app and control an action would reach |
+| `screentutor/control.py`, `watch.py` | Stop, pause and noticing the user's own input |
+| `screentutor/driver.py` | Checks each action, then clicks or types |
+| `screentutor/autopilot.py` | Scripted practice run |
 
 ## Limits
 
@@ -59,4 +74,10 @@ Each time you press Start, I did it, Look again, Try again or the shortcut, one 
 ```powershell
 .venv\Scripts\python -m pip install -e ".[dev]"
 .venv\Scripts\python -m pytest
+```
+
+The live tests use your real mouse and keyboard for about a minute, so keep your hands off:
+
+```powershell
+.venv\Scripts\python -m pytest -m live
 ```
