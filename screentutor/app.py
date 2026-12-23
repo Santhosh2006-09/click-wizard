@@ -54,21 +54,24 @@ class App:
         self.goal = ""
         self.run_id = 0  # answers from an older run are dropped
         self.busy = False
+        self.active = True  # false while the other mode is showing
 
         root.title("Screen Tutor")
         root.configure(bg=PAPER, padx=18, pady=16)
         root.attributes("-topmost", True)
         root.resizable(False, False)
+        self.page = tk.Frame(root, bg=PAPER)
+        self.page.pack(fill="both")
         label = {"bg": PAPER, "fg": INK, "anchor": "w", "justify": "left"}
-        tk.Label(root, text="What do you want to learn?", font=("Segoe UI", 10), **label).pack(fill="x")
-        self.entry = tk.Entry(root, font=("Segoe UI", 12), width=36, relief="solid", bd=1)
+        tk.Label(self.page, text="What do you want to learn?", font=("Segoe UI", 10), **label).pack(fill="x")
+        self.entry = tk.Entry(self.page, font=("Segoe UI", 12), width=36, relief="solid", bd=1)
         self.entry.insert(0, goal)
         self.entry.pack(fill="x", pady=(4, 12), ipady=4)
         self.entry.bind("<Return>", lambda _event: self.start())
-        self.message = tk.Label(root, text="Open the app you want to learn, then press Start.",
+        self.message = tk.Label(self.page, text="Open the app you want to learn, then press Start.",
                                 font=("Segoe UI", 12), wraplength=380, **label)
         self.message.pack(fill="x", pady=(0, 14))
-        row = tk.Frame(root, bg=PAPER)
+        row = tk.Frame(self.page, bg=PAPER)
         row.pack(fill="x")
         self.main_button = tk.Button(row, text="Start", command=self.advance, bg=ACCENT, fg="white",
                                      activebackground="#c94a06", activeforeground="white",
@@ -77,7 +80,7 @@ class App:
         self.stop_button = tk.Button(row, text="Stop", command=self.stop, relief="flat",
                                      font=("Segoe UI", 11), padx=12, pady=5, state="disabled")
         self.stop_button.pack(side="left", padx=8)
-        self.hint = tk.Label(root, text="Next step from any app: Ctrl+Alt+N", font=("Segoe UI", 9),
+        self.hint = tk.Label(self.page, text="Next step from any app: Ctrl+Alt+N", font=("Segoe UI", 9),
                              bg=PAPER, fg="#5c636b", anchor="w")
         self.hint.pack(fill="x", pady=(12, 0))
 
@@ -142,7 +145,8 @@ class App:
         while not self.events.empty():
             kind, run_id, result = self.events.get()
             if kind == "hotkey":
-                self.advance()
+                if self.active:
+                    self.advance()
             elif kind == "no hotkey":
                 self.hint.configure(text="Ctrl+Alt+N is taken by another program.")
             elif run_id == self.run_id:

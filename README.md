@@ -31,19 +31,29 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 To use a different model, set `SCREEN_TUTOR_MODEL`.
 
-## In progress: "Do it for me"
+## Do it for me (in progress)
 
-A second mode will carry out a task with your mouse and keyboard while you watch. The [PRD](docs/PRD.md) describes it. The safe controls are built, but no AI is connected to them yet. To see them run a scripted task in the practice sheet:
+In this mode you type a command and the app carries it out with your mouse and keyboard while you watch. For now it can only use the practice sheet or a Notepad window you choose. It has been tested with simulated AI replies, not yet with the live AI. The [PRD](docs/PRD.md) describes where it is going.
+
+1. Start the app as above and choose **Do it for me**.
+2. Choose what it may use, type a command and press **Start**.
+3. Press **Ctrl+Alt+Q** to stop it. Move the mouse or press a key to pause it.
+
+It asks before risky actions, and always refuses password boxes, terminals and administrator apps. It stops after 40 steps or about $1. Notepad reopens your earlier tabs, so save anything important before you let it use Notepad.
+
+To watch the controls run a scripted task with no AI:
 
 ```powershell
 .venv\Scripts\python -m screentutor --practice-run
 ```
 
-It moves your real mouse, but only inside the practice sheet. Press **Ctrl+Alt+Q** to stop it. Move the mouse or press a key to pause it.
-
 ## Privacy
 
-Each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider. Close anything private first. Screen Tutor doesn't save screenshots, and the tutor never clicks or types. The practice run sends nothing over the internet.
+**Teach me:** each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider.
+
+**Do it for me:** screenshots of your whole main screen are sent throughout the task. It asks for your consent first.
+
+Close anything private before using either mode. Screen Tutor doesn't save screenshots, and the tutor never clicks or types. The practice run sends nothing over the internet.
 
 ## How it works
 
@@ -62,6 +72,8 @@ Each time you press Start, I did it, Look again, Try again or the shortcut, one 
 | `screentutor/inspector.py` | Finds the app and control an action would reach |
 | `screentutor/control.py`, `watch.py` | Stop, pause and noticing the user's own input |
 | `screentutor/driver.py` | Checks each action, then clicks or types |
+| `screentutor/agent.py` | Works through a task with the AI, within step and cost limits |
+| `screentutor/doer.py` | "Do it for me" page |
 | `screentutor/autopilot.py` | Scripted practice run |
 
 ## Limits

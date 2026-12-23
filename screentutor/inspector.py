@@ -96,7 +96,7 @@ def _describe(window, find_element):
     app, elevated = _process(pid.value)
     name = kind = ""
     password = False
-    if pid.value != os.getpid():  # asking our own window about itself can hang
+    if find_element and pid.value != os.getpid():  # asking our own window about itself can hang
         name, kind, password = _control(find_element)
     return Target(pid.value, app, window, title.value, window_class.value, name, kind, password, elevated)
 
@@ -138,3 +138,19 @@ def at_focus() -> Target:
 def foreground():
     window = user32.GetForegroundWindow()
     return user32.GetAncestor(window, GA_ROOT) if window else 0
+
+
+def open_windows(app) -> list[Target]:
+    """Visible windows of one program, front to back."""
+    found = []
+    visitor = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(window, _):
+        if user32.IsWindowVisible(wintypes.HWND(window)) and user32.GetWindowTextLengthW(wintypes.HWND(window)):
+            target = _describe(window, None)
+            if target.app == app and target.window == window:
+                found.append(target)
+        return True
+
+    user32.EnumWindows(visitor(visit), 0)
+    return found

@@ -30,7 +30,9 @@ def main():
     else:
         from .tutor import AITutor
 
-        App(root, AITutor())
+        from .doer import add_do_it_mode
+
+        add_do_it_mode(root, App(root, AITutor()))
     root.mainloop()
 
 

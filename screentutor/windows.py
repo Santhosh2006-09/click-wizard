@@ -134,3 +134,19 @@ def bring_back(window):
 
 def set_name(widget, name):
     user32.SetWindowTextW(wintypes.HWND(widget.winfo_id()), name)
+
+
+def keep_on_screen(window, margin=12):
+    """Move a window up or left if it has grown past the usable part of the screen."""
+    area, box = wintypes.RECT(), wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)  # screen without the taskbar
+    handle = wintypes.HWND(_handle(window))
+    user32.GetWindowRect(handle, ctypes.byref(box))
+    x = max(area.left, min(box.left, area.right - margin - (box.right - box.left)))
+    y = max(area.top, min(box.top, area.bottom - margin - (box.bottom - box.top)))
+    if (x, y) != (box.left, box.top):
+        user32.SetWindowPos(handle, None, x, y, 0, 0, 0x0015)  # same size, order and focus
+
+
+def exists(window):
+    return bool(user32.IsWindow(wintypes.HWND(window)))

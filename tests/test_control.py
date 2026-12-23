@@ -46,6 +46,20 @@ def test_a_drifting_mouse_after_continue_does_not_pause_again():
         control.check()
 
 
+def test_nothing_runs_while_the_mouse_still_moves_after_continue():
+    control = RunControl()
+    control.user_input()
+    control.resume()
+    control.user_input()  # the hand is still on the mouse
+    assert not control.paused
+    with pytest.raises(Paused):
+        control.check()
+    time.sleep(control.QUIET_SECONDS + 0.05)
+    control.check()
+    control.user_input()  # a new takeover
+    assert control.paused
+
+
 def test_stop_while_paused_or_asking():
     control = RunControl()
     control.user_input()

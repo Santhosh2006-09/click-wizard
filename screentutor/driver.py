@@ -36,11 +36,12 @@ def parse_keys(combo: str) -> list[str]:
 class Driver:
     """Points are in pixels of the screenshots that `screenshot` returns."""
 
-    def __init__(self, control, watch, allowed, approve=None, on_target=None):
+    def __init__(self, control, watch, allowed, approve=None, on_target=None, on_action=None):
         self.control, self.watch = control, watch
         self.allowed = set(allowed)
         self.approve = approve or (lambda _action, _target, _reason: False)
         self.on_target = on_target or (lambda _x, _y: None)
+        self.on_action = on_action or (lambda _action, _target: None)
         self.screen = windows.screen_size()
         width, height = fit_size(*self.screen)
         scale = min(1, 1920 / width, 1080 / height)
@@ -53,6 +54,24 @@ class Driver:
         self.control.check()
         image = ImageGrab.grab().convert("RGB")
         return image if image.size == self.size else image.resize(self.size, Image.Resampling.LANCZOS)
+
+    def zoom(self, region) -> Image.Image:
+        """Part of the screen at full detail, no larger than a screenshot."""
+        self.control.check()
+        x0, y0, x1, y1 = region
+        if x1 <= x0 or y1 <= y0:
+            raise Refused("The area to zoom into is empty.")
+        left, top = self.to_screen((x0, y0))
+        right, bottom = self.to_screen((min(x1, self.size[0] - 1), min(y1, self.size[1] - 1)))
+        image = ImageGrab.grab((left, top, right + 1, bottom + 1)).convert("RGB")
+        scale = min(self.size[0] / image.width, self.size[1] / image.height, 4)
+        return image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+                            Image.Resampling.LANCZOS)
+
+    def cursor(self):
+        x, y = windows.cursor()
+        return (min(max(x * self.size[0] // self.screen[0], 0), self.size[0] - 1),
+                min(max(y * self.size[1] // self.screen[1], 0), self.size[1] - 1))
 
     def to_screen(self, point):
         x, y = point
@@ -143,6 +162,7 @@ class Driver:
         target = self._allow(Action(kind), look)
         if look() != target:
             raise Refused("The control changed just before the click.")
+        self.on_action(Action(kind), target)
         return target
 
     def move(self, point):
@@ -207,6 +227,7 @@ class Driver:
         if not text:
             return
         target = self._allow(Action("type", text), inspector.at_focus)
+        self.on_action(Action("type", text), target)
         for char in text:
             if inspector.foreground() != target.window:
                 raise Refused("Another window took the keyboard.")
@@ -221,6 +242,7 @@ class Driver:
             raise Refused(f"Repeat a key at most {MAX_REPEAT} times.")
         for _ in range(repeat):
             target = self._allow(Action("key", "+".join([*modifiers, last])), inspector.at_focus)
+            self.on_action(Action("key", combo), target)
             with self._modifiers(modifiers):
                 if inspector.foreground() != target.window:
                     raise Refused("Another window took the keyboard.")

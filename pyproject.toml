@@ -21,5 +21,6 @@ packages = ["screentutor"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "-m 'not live'"
 markers = ["live: moves the real mouse and keyboard; run with -m live"]

@@ -23,6 +23,7 @@ class RunControl:
         self._pause = threading.Event()
         self._user_turns = 0
         self._last_user_input = 0.0
+        self._settling = False  # Continue was pressed and the mouse may still drift
         self.stop_reason = ""
 
     @property
@@ -40,17 +41,26 @@ class RunControl:
 
     def user_input(self):
         """Called for every real mouse or keyboard event."""
+        quiet = self._quiet()
         self._last_user_input = time.monotonic()
-        if not self._user_turns:
-            self._pause.set()
+        if self._user_turns or (self._settling and not quiet):
+            return
+        self._settling = False
+        self._pause.set()
 
     def resume(self):
+        """Continue. Nothing runs until the user's hands have been off for a moment."""
+        self._last_user_input = time.monotonic()
+        self._settling = True
         self._pause.clear()
+
+    def _quiet(self):
+        return time.monotonic() - self._last_user_input >= self.QUIET_SECONDS
 
     def check(self):
         if self.stopped:
             raise Stopped(self.stop_reason)
-        if self.paused:
+        if self.paused or (self._settling and not self._quiet()):
             raise Paused()
 
     def sleep(self, seconds):
@@ -64,11 +74,10 @@ class RunControl:
 
     def wait_for_continue(self):
         """Block until Continue is pressed and the user's hands are off."""
-        while self.paused:
+        while self.paused or not self._quiet():
             if self._stop.wait(0.02):
-                break
-        with self.user_turn():
-            pass
+                raise Stopped(self.stop_reason)
+        self._settling = False
 
     @contextmanager
     def user_turn(self):
@@ -80,7 +89,7 @@ class RunControl:
         self._user_turns += 1
         try:
             yield
-            while not self.stopped and time.monotonic() - self._last_user_input < self.QUIET_SECONDS:
+            while not self.stopped and not self._quiet():
                 self._stop.wait(0.02)
         finally:
             self._user_turns -= 1

@@ -116,7 +116,7 @@ def main():
         nonlocal last
         shown = {"table": sheet.cells[4], "insert": sheet.insert_tab, "pivot": sheet.pivot,
                  "notes": sheet.notes}
-        state = {"pid": os.getpid(), "done": sorted(sheet.done), "notes": sheet.notes.get(),
+        state = {"pid": os.getpid(), "window": windows._handle(sheet), "done": sorted(sheet.done), "notes": sheet.notes.get(),
                  "boxes": {k: box_of(w) for k, w in shown.items() if w.winfo_viewable()}}
         if state != last:
             last = state
