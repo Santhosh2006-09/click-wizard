@@ -116,6 +116,48 @@ def test_task_with_an_approval(screen):
     assert "5 steps" in one.page.numbers["text"]
 
 
+def test_moving_the_mouse_while_the_sheet_opens(screen, monkeypatch):
+    one = screen([finish()])
+    opening = one.page.open_practice
+
+    def bump(control):
+        control.user_input()
+        return opening(control)
+
+    monkeypatch.setattr(one.page, "open_practice", bump)
+    assert one.run() == "Done. All done."
+
+
+def test_only_useful_buttons_show(screen):
+    one = screen([finish()])
+    page = one.page
+    one.root.update()
+    assert not page.halt.winfo_ismapped() and not page.fresh.winfo_ismapped() and page.welcome.winfo_ismapped()
+    seen = []
+    one.run(lambda _text: (one.root.update(), seen.append(page.halt.winfo_ismapped())))
+    one.root.update()
+    assert any(seen) and not page.halt.winfo_ismapped()
+    assert page.fresh.winfo_ismapped() and not page.welcome.winfo_ismapped()
+
+
+def test_questions_do_not_change_the_width(screen):
+    """A question once widened the window, which wrapped the text again, without end."""
+    one = screen([finish()])
+    page = one.page
+    page.write("A task", "you")
+    one.root.update()
+    width, end = one.root.winfo_width(), time.monotonic() + 8
+    for i in range(12):
+        page.tell("approve", "Allow this?\n" + "Click a control with a rather long name " * (1 + i % 4), "Allow once")
+        for _ in range(8):
+            one.root.update()
+            time.sleep(0.01)
+        assert one.root.winfo_width() == width
+        page.tell("answered")
+        one.root.update()
+    assert time.monotonic() < end
+
+
 def test_buttons_stay_on_screen(screen):
     one = screen([act("screenshot")], [act("left_click", coordinate="notes")], [finish()])
     bottoms = []
@@ -297,7 +339,7 @@ def test_look_only(screen):
 def test_guide_saved_task_and_spending(screen, tmp_path, monkeypatch):
     one = screen(*PIVOT, [finish(message="Made a table.")])
     one.page.keep_task("Pivot", "Make a {kind} table")
-    monkeypatch.setattr(doer.simpledialog, "askstring", lambda *_a, **_k: "pivot")
+    monkeypatch.setattr(doer.look, "ask_text", lambda *_a, **_k: "pivot")
     wanted = []
     one.page.start = wanted.append
     one.page.run_saved(one.page.settings.tasks["Pivot"])
@@ -333,8 +375,7 @@ def test_a_later_task_asks_first(screen):
 def test_settings_window(screen):
     one = screen([finish()])
     window = one.page.open_settings()
-    boxes = [w for w in window.winfo_children() if w.winfo_class() == "Entry"]
-    save = next(w for w in window.winfo_children() if w.winfo_class() == "Button")
+    boxes, save = window.boxes, window.save
     for box, text in zip(boxes, ("0", "2", "30", "WhatsApp, Slack")):
         box.delete(0, "end")
         box.insert(0, text)

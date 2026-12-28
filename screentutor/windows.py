@@ -1,7 +1,9 @@
 """The few Windows calls that tkinter does not cover."""
 
 import ctypes
+import os
 import threading
+from contextlib import contextmanager
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -188,11 +190,30 @@ def work_area():
     return area.left, area.top, area.right, area.bottom
 
 
+@contextmanager
+def keep_front():
+    """Windows brings a program's first window to the front, even a hidden one. Give the front back to the user."""
+    front = user32.GetForegroundWindow()
+    try:
+        yield
+    finally:
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(user32.GetForegroundWindow()), ctypes.byref(owner))
+        if front and owner.value == os.getpid():
+            bring_back(front)
+
+
 def never_activate(window):
     """Clicks work, but the window does not take the keyboard or appear in the taskbar."""
     handle = _handle(window)
     style = user32.GetWindowLongW(handle, GWL_EXSTYLE)
     user32.SetWindowLongW(handle, GWL_EXSTYLE, style | 0x08000000 | 0x80)
+
+
+def round_corners(window):
+    """Windows 11 only. Older versions ignore it."""
+    choice = ctypes.c_int(2)
+    ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(wintypes.HWND(_handle(window)), 33, ctypes.byref(choice), 4)
 
 
 def set_name(widget, name):

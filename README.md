@@ -104,6 +104,7 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 | `screentutor/driver.py` | Checks each action, then clicks or types |
 | `screentutor/agent.py` | Works through a task with the AI, within step and cost limits |
 | `screentutor/apps.py` | Finds and opens apps by name |
+| `screentutor/look.py` | Colours, fonts and controls, in light and dark |
 | `screentutor/background.py` | Uses apps without the mouse or screen |
 | `screentutor/quiet.py`, `tray.py`, `popup.py` | Icon, hold-to-talk and small messages |
 | `screentutor/files.py`, `documents.py`, `office.py` | File work in one folder, undo, search, and Word and Excel files |

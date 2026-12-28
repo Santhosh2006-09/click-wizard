@@ -59,7 +59,7 @@ class Quiet:
     def on_listening(self):
         self.hearing = True
         self.page.speaker.hush()
-        self.popup.notice("Listening. Let go when you have finished.", 60)
+        self.popup.notice("Listening. Let go when you have finished.", 60, recording=True)
 
     def on_problem(self, text):
         self.hearing = False

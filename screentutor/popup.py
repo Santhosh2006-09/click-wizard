@@ -2,37 +2,44 @@
 
 import tkinter as tk
 
-from . import windows
+from . import look, windows
 
 TALK_KEYS = "Ctrl+Alt+V"
-ACCENT, INK, PAPER = "#e8590c", "#1c1f23", "#ffffff"
 
 
 class Popup(tk.Toplevel):
     """A small message in the corner. It never takes the keyboard from what the user is doing."""
 
     def __init__(self, master):
-        super().__init__(master, bg=ACCENT)
+        super().__init__(master, bg=look.COLOURS["edge"])
         self.withdraw()
         self.overrideredirect(True)
         self.attributes("-topmost", True)
         self.timer = None
         self.respond = None  # what to do with the answer
-        body = tk.Frame(self, bg=PAPER, padx=16, pady=12)
-        body.pack(fill="both", expand=True, padx=(5, 0))
-        self.text = tk.Label(body, bg=PAPER, fg=INK, font=("Segoe UI", 11), wraplength=360, justify="left",
-                             anchor="w", width=40)
+        self.gap = look.px(self, 8)
+        body = tk.Frame(self, bg=look.SURFACE, padx=2 * self.gap, pady=round(1.6 * self.gap))
+        body.pack(fill="both", expand=True, padx=1, pady=1)
+        top = tk.Frame(body, bg=look.SURFACE)
+        top.pack(fill="x", pady=(0, self.gap // 2))
+        self.dot = look.dot(top, look.COLOURS["danger"])
+        self.name = look.label(top, "Screen Tutor", look.SMALL, look.MUTED)
+        self.name.pack(side="left")
+        self.text = look.label(body, wraplength=look.px(self, 330))
         self.text.pack(fill="x")
+        tk.Frame(body, bg=look.SURFACE, width=look.px(self, 330)).pack()  # keeps every message the same width
         self.text.bind("<Button-1>", lambda _event: None if self.respond else self.hide())
-        self.row = tk.Frame(body, bg=PAPER)
-        look = {"font": ("Segoe UI", 11), "relief": "solid", "bd": 1, "bg": PAPER, "fg": INK, "padx": 12, "pady": 3}
-        self.yes = tk.Button(self.row, command=lambda: self.answer(True), **look)
-        self.no = tk.Button(self.row, command=lambda: self.answer(False), **look)
-        self.box = tk.Entry(self.row, font=("Segoe UI", 11), relief="solid", bd=1, width=30)
+        self.row = tk.Frame(body, bg=look.SURFACE)
+        self.yes = look.Button(self.row, command=lambda: self.answer(True), kind="primary")
+        self.no = look.Button(self.row, command=lambda: self.answer(False))
+        self.field = look.Field(self.row, "Your answer", look.NORMAL)
+        self.box = self.field.entry
         self.box.bind("<Button-1>", lambda _event: self.type_here())
+        self.field.hint.bind("<Button-1>", lambda _event: self.type_here())
         self.box.bind("<Return>", lambda _event: self.answer(self.box.get().strip()) if self.box.get().strip() else None)
         self.handle = windows._handle(self)
         windows.never_activate(self)
+        windows.round_corners(self)
         windows.hide_from_screenshots(self)
 
     def type_here(self):
@@ -43,7 +50,7 @@ class Popup(tk.Toplevel):
         if self.timer:
             self.after_cancel(self.timer)
             self.timer = None
-        for part in (self.row, self.yes, self.no, self.box):
+        for part in (self.dot, self.row, self.yes, self.no, self.field):
             part.pack_forget()
         self.text.configure(text=text if len(text) <= 900 else text[:900] + "... Open the window for the rest.")
 
@@ -55,9 +62,12 @@ class Popup(tk.Toplevel):
         self.deiconify()
         self.lift()
 
-    def notice(self, text, seconds=None):
+    def notice(self, text, seconds=None, recording=False):
+        """A message that goes away by itself. The red dot means the microphone is on."""
         self.respond = None
         self._place(text)
+        if recording:
+            self.dot.pack(side="left", padx=(0, self.gap // 2), before=self.name)
         self._appear()
         self.timer = self.after(int(1000 * (seconds or min(20, 4 + len(text) / 15))), self.hide)
 
@@ -67,18 +77,18 @@ class Popup(tk.Toplevel):
         self.respond = respond
         self.yes.configure(text=yes)
         self.no.configure(text=no)
-        self.yes.pack(side="left", padx=(0, 8))
+        self.yes.pack(side="left", padx=(0, self.gap))
         self.no.pack(side="left")
-        self.row.pack(fill="x", pady=(10, 0))
+        self.row.pack(fill="x", pady=(round(1.4 * self.gap), 0))
         self._appear()
 
     def question(self, text, respond):
         """A question answered in words, typed here or spoken."""
-        self._place(f"{text}\nHold {TALK_KEYS} to answer, or type here.")
+        self._place(f"{text}\nHold {TALK_KEYS} to answer, or type below.")
         self.respond = respond
         self.box.delete(0, "end")
-        self.box.pack(fill="x", ipady=3)
-        self.row.pack(fill="x", pady=(10, 0))
+        self.field.pack(fill="x")
+        self.row.pack(fill="x", pady=(round(1.4 * self.gap), 0))
         self._appear()
 
     def answer(self, value):

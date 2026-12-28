@@ -8,7 +8,7 @@ import threading
 import time
 import tkinter as tk
 
-from . import windows
+from . import look, windows
 from .control import Paused, RunControl, Stopped
 from .driver import Driver, Refused
 from .watch import Watch, WatchError
@@ -76,21 +76,19 @@ class Panel:
     def __init__(self, root):
         self.root, self.control, self.messages = root, RunControl(), queue.Queue()
         root.title("Screen Tutor practice run")
-        root.configure(bg="#ffffff", padx=18, pady=16)
+        gap = look.px(root, 8)
+        root.configure(padx=2 * gap, pady=2 * gap)
+        look.dress(root)
         root.attributes("-topmost", True)
         root.resizable(False, False)
-        self.label = tk.Label(root, text="Starting...", bg="#ffffff", fg="#1c1f23", anchor="w",
-                              justify="left", wraplength=360, width=40, font=("Segoe UI", 12))
-        self.label.pack(fill="x", pady=(0, 12))
-        row = tk.Frame(root, bg="#ffffff")
+        self.label = look.label(root, "Starting...", look.LARGE, wraplength=look.px(root, 330), width=36)
+        self.label.pack(fill="x", pady=(0, 2 * gap))
+        row = tk.Frame(root, bg=look.PAPER)
         row.pack(fill="x")
-        font = ("Segoe UI", 11)
-        self.stop = tk.Button(row, text="Stop  Ctrl+Alt+Q", command=self.control.stop, bg="#b3261e",
-                              fg="white", relief="flat", padx=14, pady=5, font=font)
+        self.stop = look.Button(row, "Stop  Ctrl+Alt+Q", self.control.stop, "danger")
         self.stop.pack(side="left")
-        self.go = tk.Button(row, text="Continue", command=self.control.resume, relief="flat",
-                            padx=14, pady=5, font=font, state="disabled")
-        self.go.pack(side="left", padx=8)
+        self.go = look.Button(row, "Continue", self.control.resume, state="disabled")
+        self.go.pack(side="left", padx=gap)
         windows.hide_from_screenshots(root)
         root.update_idletasks()
         root.geometry(f"+{root.winfo_screenwidth() - root.winfo_reqwidth() - 40}+80")
@@ -121,7 +119,8 @@ class Panel:
         while not self.messages.empty():
             text = self.messages.get()
             if text is None:
-                self.stop.configure(text="Close", command=self.close, bg="#5c636b")
+                self.stop.configure(text="Close", command=self.close)
+                self.stop.set_kind("secondary")
                 self.go.pack_forget()
             else:
                 self.label.configure(text=text)

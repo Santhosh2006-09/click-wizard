@@ -8,8 +8,7 @@ import threading
 import time
 from ctypes import wintypes
 
-from PIL import Image, ImageDraw
-
+from .look import pointer
 from .popup import TALK_KEYS
 from .windows import CTRL_ALT_NOREPEAT, WM_HOTKEY, kernel32, user32
 
@@ -54,13 +53,8 @@ class _Icon(ctypes.Structure):
 
 
 def _draw(colour):
-    """A pointer on a round coloured background."""
-    image = Image.new("RGBA", (128, 128))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((4, 4, 124, 124), fill=colour)
-    draw.polygon([(46, 30), (46, 92), (60, 79), (71, 101), (82, 96), (72, 74), (92, 73)], fill="white")
     out = io.BytesIO()
-    image.resize((32, 32), Image.Resampling.LANCZOS).save(out, "PNG")
+    pointer(colour).save(out, "PNG")
     data = out.getvalue()
     return user32.CreateIconFromResourceEx(data, len(data), True, 0x00030000, 32, 32, 0)
 

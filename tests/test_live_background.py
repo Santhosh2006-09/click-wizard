@@ -51,13 +51,14 @@ class Hidden:
     """The app running out of sight, with the user's part played by `user`."""
 
     def __init__(self):
-        self.root = new_root()
-        self.root.withdraw()
-        self.requests, self.shown, self.fronts = [], [], set()
-        tutor_app = App(self.root, None)
-        self.page = doer.add_do_it_mode(self.root, tutor_app)
-        self.tray = NoTray()
-        self.quiet = quiet.Quiet(self.root, self.page, tutor_app, self.tray, NoEar())
+        with windows.keep_front():
+            self.root = new_root()
+            self.root.withdraw()
+            self.requests, self.shown, self.fronts = [], [], set()
+            tutor_app = App(self.root, None)
+            self.page = doer.add_do_it_mode(self.root, tutor_app)
+            self.tray = NoTray()
+            self.quiet = quiet.Quiet(self.root, self.page, tutor_app, self.tray, NoEar())
         self.page.settings.background_ok = True
 
     def last(self):
@@ -112,6 +113,17 @@ def calculator():
 
 def ids(text, *names):
     return [int(re.search(rf'\[(\d+)\] button "{name}"', text)[1]) for name in names]
+
+
+def test_starting_leaves_the_front_window_alone():
+    front = inspector.foreground()
+    one = Hidden()
+    try:
+        one.root.update()
+        assert inspector.foreground() == front
+    finally:
+        one.page.close()
+        one.root.destroy()
 
 
 def test_a_sum_without_touching_the_mouse(hidden, calculator, monkeypatch):

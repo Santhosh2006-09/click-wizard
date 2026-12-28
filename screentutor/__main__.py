@@ -33,12 +33,15 @@ def main():
             root.withdraw()
             messagebox.showinfo("Screen Tutor", "It is already running. Look for its icon near the clock.")
             return
-    root = tk.Tk()
     if args.background:
-        root.withdraw()  # before anything is drawn, so nothing flashes up
-        popup = Popup(root)
-        popup.notice("Screen Tutor is starting. The first time can take half a minute.", 60)
-        root.update()
+        with windows.keep_front():
+            root = tk.Tk()
+            root.withdraw()  # before anything is drawn, so nothing flashes up
+            popup = Popup(root)
+            popup.notice("Screen Tutor is starting. The first time can take half a minute.", 60)
+            root.update()
+    else:
+        root = tk.Tk()
     from .app import App  # slow to load
     if args.demo:
         from .practice import GOAL, DemoTutor, PracticeSheet
@@ -49,12 +52,14 @@ def main():
 
         from .doer import add_do_it_mode
 
-        tutor_app = App(root, AITutor())
-        page = add_do_it_mode(root, tutor_app)
         if args.background:
             from .quiet import Quiet
 
-            Quiet(root, page, tutor_app, popup=popup)
+            with windows.keep_front():
+                tutor_app = App(root, AITutor())
+                Quiet(root, add_do_it_mode(root, tutor_app), tutor_app, popup=popup)
+        else:
+            add_do_it_mode(root, App(root, AITutor()))
     root.mainloop()
 
 

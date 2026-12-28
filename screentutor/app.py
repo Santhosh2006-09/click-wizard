@@ -6,16 +6,18 @@ import tkinter as tk
 
 from PIL import ImageGrab
 
-from . import windows
-from .popup import ACCENT, INK, PAPER
+from . import look, windows
 from .tutor import TutorError
 
 KEY_COLOR = "#010203"  # drawn as fully transparent
+
+READY = "Open the app you want to learn, then press Start."
 
 
 class Highlight(tk.Toplevel):
     def __init__(self, master):
         super().__init__(master, bg=KEY_COLOR)
+        self.withdraw()  # until it is set to never take the keyboard
         self.raise_timer = None
         self.overrideredirect(True)
         self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
@@ -24,11 +26,12 @@ class Highlight(tk.Toplevel):
         self.canvas.pack(fill="both", expand=True)
         windows.make_click_through(self)
         windows.hide_from_screenshots(self)
+        self.deiconify()
 
     def show(self, box):
         self.clear()
         x1, y1, x2, y2 = box
-        self.canvas.create_rectangle(x1 - 6, y1 - 6, x2 + 6, y2 + 6, outline=ACCENT, width=5)
+        self.canvas.create_rectangle(x1 - 6, y1 - 6, x2 + 6, y2 + 6, outline=look.HIGHLIGHT, width=5)
         self.stay_in_front()
 
     def stay_in_front(self):
@@ -56,32 +59,31 @@ class App:
         self.active = True  # false while the other mode is showing
 
         root.title("Screen Tutor")
-        root.configure(bg=PAPER, padx=18, pady=16)
+        gap = look.px(root, 8)
+        root.configure(padx=round(2.25 * gap), pady=2 * gap)
+        look.dress(root)
         root.attributes("-topmost", True)
         root.resizable(False, False)
-        self.page = tk.Frame(root, bg=PAPER)
+        self.page = tk.Frame(root, bg=look.PAPER)
         self.page.pack(fill="both")
-        label = {"bg": PAPER, "fg": INK, "anchor": "w", "justify": "left"}
-        tk.Label(self.page, text="What do you want to learn?", font=("Segoe UI", 10), **label).pack(fill="x")
-        self.entry = tk.Entry(self.page, font=("Segoe UI", 12), width=36, relief="solid", bd=1)
+        look.label(self.page, "What do you want to learn?", look.HEADING).pack(fill="x")
+        field = look.Field(self.page, "How do I make a pivot table?", width=38)
+        self.entry = field.entry
         self.entry.insert(0, goal)
-        self.entry.pack(fill="x", pady=(4, 12), ipady=4)
+        field.pack(fill="x", pady=(gap, 2 * gap))
         self.entry.bind("<Return>", lambda _event: self.start())
-        self.message = tk.Label(self.page, text="Open the app you want to learn, then press Start.",
-                                font=("Segoe UI", 12), wraplength=380, **label)
-        self.message.pack(fill="x", pady=(0, 14))
-        row = tk.Frame(self.page, bg=PAPER)
+        self.card = look.Panel(self.page, look.PAPER, pad=(0, 0))
+        self.card.pack(fill="x", pady=(0, 2 * gap))
+        self.message = look.label(self.card, READY, look.LARGE, wraplength=look.px(root, 360))
+        self.message.pack(fill="x", padx=0)
+        row = tk.Frame(self.page, bg=look.PAPER)
         row.pack(fill="x")
-        self.main_button = tk.Button(row, text="Start", command=self.advance, bg=ACCENT, fg="white",
-                                     activebackground="#c94a06", activeforeground="white",
-                                     relief="flat", font=("Segoe UI", 11, "bold"), padx=16, pady=5)
+        self.main_button = look.Button(row, "Start", self.advance, "primary")
         self.main_button.pack(side="left")
-        self.stop_button = tk.Button(row, text="Stop", command=self.stop, relief="flat",
-                                     font=("Segoe UI", 11), padx=12, pady=5, state="disabled")
-        self.stop_button.pack(side="left", padx=8)
-        self.hint = tk.Label(self.page, text="Next step from any app: Ctrl+Alt+N", font=("Segoe UI", 9),
-                             bg=PAPER, fg="#5c636b", anchor="w")
-        self.hint.pack(fill="x", pady=(12, 0))
+        self.stop_button = look.Button(row, "Stop", self.stop)
+        self.hint = look.label(self.page, "Next step from any app: Ctrl+Alt+N", look.SMALL, look.MUTED)
+        self.hint.pack(fill="x", pady=(round(1.5 * gap), 0))
+        self.gap = gap
 
         self.highlight = Highlight(root)
         windows.hide_from_screenshots(root)
@@ -112,7 +114,7 @@ class App:
             return
         self.stop()
         self.goal = goal
-        self.stop_button.configure(state="normal")
+        self.stop_button.pack(side="left", padx=self.gap)
         self.ask()
 
     def ask(self):
@@ -178,6 +180,6 @@ class App:
         self.history.clear()
         self.highlight.clear()
         self.main_button.configure(text="Start", state="normal")
-        self.stop_button.configure(state="disabled")
+        self.stop_button.pack_forget()
         if not keep_message:
-            self.message.configure(text="Open the app you want to learn, then press Start.")
+            self.message.configure(text=READY)
