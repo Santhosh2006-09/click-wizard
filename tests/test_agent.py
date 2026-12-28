@@ -12,6 +12,7 @@ from screentutor.driver import Refused
 class FakeDriver:
     def __init__(self, control):
         self.control, self.did, self.on_click = control, [], None
+        self.in_background = False
 
     def screenshot(self):
         self.did.append("screenshot")

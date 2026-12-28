@@ -42,10 +42,14 @@ def _pdf(path):
     return "\n\n".join(pages)
 
 
-def _part(book, name):
+def read_part(book, name) -> bytes:
     if book.getinfo(name).file_size > MAX_PART:
         raise Refused("That file is too large to read.")
-    raw = book.read(name)
+    return book.read(name)
+
+
+def _part(book, name):
+    raw = read_part(book, name)
     if b"<!DOCTYPE" in raw[:2000]:
         raise Refused("That file is not a normal Office file.")
     return ElementTree.fromstring(raw)
@@ -104,4 +108,5 @@ def _cell(cell, shared):
     texts = {_local(e): e.text or "" for e in cell.iter()}
     if cell.get("t") == "s" and "v" in texts:
         return shared[int(texts["v"])]
-    return texts.get("t") or texts.get("v", "")
+    # A formula has no result until Excel has worked it out.
+    return texts.get("t") or texts.get("v") or (f"={texts['f']}" if texts.get("f") else "")

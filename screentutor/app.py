@@ -7,12 +7,10 @@ import tkinter as tk
 from PIL import ImageGrab
 
 from . import windows
+from .popup import ACCENT, INK, PAPER
 from .tutor import TutorError
 
 KEY_COLOR = "#010203"  # drawn as fully transparent
-ACCENT = "#e8590c"
-INK = "#1c1f23"
-PAPER = "#ffffff"
 
 
 class Highlight(tk.Toplevel):

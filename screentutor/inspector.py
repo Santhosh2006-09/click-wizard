@@ -194,6 +194,10 @@ def _document_text(element, client):
         return ""
 
 
+def describe_window(window) -> Target:
+    return _describe(window, None)
+
+
 def at_point(x, y) -> Target:
     return _describe(user32.WindowFromPoint(wintypes.POINT(x, y)),
                      lambda automation, client: automation.ElementFromPoint(client.tagPOINT(x, y)))

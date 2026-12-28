@@ -90,7 +90,7 @@ class RunControl:
         self._user_turns += 1
         try:
             yield
-            while not self.stopped and not self._quiet():
+            while self.shares_mouse and not self.stopped and not self._quiet():
                 self._stop.wait(0.02)
         finally:
             self._user_turns -= 1

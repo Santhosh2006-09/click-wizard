@@ -15,6 +15,7 @@ from .agent import (
 from .app import ACCENT, INK, PAPER
 from .apps import AppOpener
 from .autopilot import Sheet
+from .background import BACKGROUND_TOOLS, Background
 from .control import RunControl, Stopped
 from .driver import Driver, Refused
 from .files import FILE_TOOLS, Files
@@ -24,6 +25,7 @@ from .watch import Watch, WatchError
 MUTED = "#5c636b"
 STOP_RED = "#b3261e"
 LINE = "#c9ced3"
+BACK = "In the background"
 ANY = "Any app, ask me first"
 PRACTICE = "Practice sheet only"
 LOOK = "Just look, touch nothing"
@@ -39,6 +41,13 @@ CONSENT = (
     "If you choose a folder, its file names and the text files the AI opens are sent too.\n\n"
     "The app will use your real mouse and keyboard. Close anything private first.\n\nContinue?"
 )
+CONSENT_BACKGROUND = (
+    "Your commands, the text and controls of the apps it uses, and the files it opens are sent to Anthropic, "
+    "the AI provider, which may keep them for 30 days. Sometimes a picture of one app's window is sent too. "
+    "Your speech stays on this PC. It asks before using each app and folder."
+)
+OPEN_HIDDEN = OPEN_APP | {"description": "Open an app out of sight and list its controls. Give the name shown in the "
+                          "Start menu, such as Excel or Calculator. An app that is already open is used where it is."}
 DOING = {"click": "Clicking", "double_click": "Double-clicking", "right_click": "Right-clicking",
          "drag": "Dragging", "scroll": "Scrolling", "move": "Pointing at"}
 
@@ -72,6 +81,9 @@ class DoPage:
         self.listening = False
         self.due = None  # a task for later whose time has come
         self.control = None  # set while a task runs
+        self.thread = None
+        self.on_event = lambda *_event: None  # told about every update, for running out of sight
+        self.extra_handles = []  # other windows of ours to keep out of the way
         self.sheet = None
         self.agreed = False
         self.fresh_history = False  # true while it only holds the examples
@@ -85,6 +97,7 @@ class DoPage:
         self.agent = None
         self.allowed = set()
         self.last_window = 0
+        self.background = Background(self.allow_mouse, self.approve_step)
         self.files = Files(self.approve_files, self.changed, self.check_stop)
         self.command = self.result = ""
         self.steps = []  # (app, instruction) for a guide
@@ -105,7 +118,7 @@ class DoPage:
         row.pack(fill="x", pady=(0, 8))
         self.choice = tk.StringVar(value=ANY)
         self.scope, items = menu(row, textvariable=self.choice)
-        for name in (ANY, LOOK, PRACTICE):
+        for name in (BACK, ANY, LOOK, PRACTICE):
             items.add_radiobutton(label=name, variable=self.choice, value=name, command=self.new_task)
         self.scope.pack(side="left")
         self.folder = tk.Button(row, text="Folder", font=small, padx=8, pady=1, command=self.choose_folder, **plain)
@@ -271,11 +284,14 @@ class DoPage:
         self._save_settings("")
         self.due, self.asking = entry[1], "later"
         self.show_page()
-        self.message.configure(text=f"It is time for this task. Start it?\n{self.due[:200]}")
+        question = f"It is time for this task. Start it?\n{self.due[:200]}"
+        self.message.configure(text=question)
+        self.on_event("later", question)
         self.yes.configure(text="Start it")
         self.approval.pack(fill="x", pady=(0, 12), before=self.writing)
-        self.root.deiconify()
-        self.root.lift()
+        if self.root.state() != "withdrawn":
+            self.root.deiconify()
+            self.root.lift()
 
     def save_guide(self):
         path = filedialog.asksaveasfilename(parent=self.root, title="Save the guide", defaultextension=".md",
@@ -383,7 +399,7 @@ class DoPage:
         if self.running:
             return
         self.new_conversation()
-        self.folder.configure(text="Folder", state="normal" if self.choice.get() == ANY else "disabled")
+        self.folder.configure(text="Folder", state="normal" if self.choice.get() in (ANY, BACK) else "disabled")
         self.history.configure(state="normal")
         self.history.delete("1.0", "end")
         self.write(EXAMPLES, "step")
@@ -391,9 +407,9 @@ class DoPage:
         self.message.configure(text=READY)
         self.numbers.configure(text="")
 
-    def send(self):
+    def send(self, text=""):
         """Start, add an instruction, or answer a question, whichever fits."""
-        text = self.entry.get().strip()
+        text = text or self.entry.get().strip()
         if not text:
             self.message.configure(text="Type something first.")
             return
@@ -419,9 +435,17 @@ class DoPage:
     def start(self, command):
         if self.running:
             return
-        if not self.agreed and not messagebox.askokcancel("Before it starts", CONSENT, parent=self.root):
-            return
-        self.agreed = True
+        # Agreeing to send one app's text is not agreeing to send the whole screen, so these are separate.
+        hidden = self.choice.get() == BACK
+        if not (self.settings.background_ok if hidden else self.agreed):
+            if not messagebox.askokcancel("Before it starts", CONSENT_BACKGROUND if hidden else CONSENT,
+                                          parent=self.root):
+                return
+            if hidden:
+                self.settings.background_ok = True
+                self._save_settings("")
+            else:
+                self.agreed = True
         self.speaker.hush()
         self.command, self.result, self.steps = command, "", []
         self.entry.delete(0, "end")
@@ -437,7 +461,8 @@ class DoPage:
         self.numbers.configure(text="")
         self.answers = queue.Queue()
         self.log.add("Task started")
-        threading.Thread(target=self.work, args=(command, self.choice.get(), self.control), daemon=True).start()
+        self.thread = threading.Thread(target=self.work, args=(command, self.choice.get(), self.control), daemon=True)
+        self.thread.start()
 
     def stop(self):
         if self.control:
@@ -518,6 +543,21 @@ class DoPage:
         self.log.add(f"{'Allowed' if yes else 'Did not allow'} app: {name}")
         return yes
 
+    def approve_step(self, question):
+        with self.control.user_turn():
+            yes = self.wait_for_answer("approve", question, False)
+        self.log.add(f"{'Allowed' if yes else 'Did not allow'}: {question.splitlines()[0]}")
+        return yes
+
+    def allow_mouse(self, reason):
+        with self.control.user_turn():
+            yes = self.wait_for_answer(
+                "approve", f"Let it use your mouse and screen for this?\n{reason}\nPictures of your whole main screen "
+                "are sent to the AI until this command ends, so close anything private.", False, "Allow mouse")
+            self.control.shares_mouse = self.control.shares_mouse or yes  # now it waits for the user's hands
+        self.log.add(f"{'Allowed' if yes else 'Did not allow'}: use the mouse")
+        return yes
+
     def approve_files(self, question):
         with self.control.user_turn():
             yes = self.wait_for_answer("approve", question, False)
@@ -538,7 +578,8 @@ class DoPage:
     def ask(self, question):
         window = inspector.foreground()
         answer = self.wait_for_answer("ask", question, "")
-        windows.bring_back(window)
+        if self.control.shares_mouse:
+            windows.bring_back(window)
         return answer
 
     def show_plan(self, stages):
@@ -557,10 +598,14 @@ class DoPage:
             pass
 
     def _agent(self, driver, control, name, opener):
-        extra = {}
-        if opener:
+        extra, hidden = {}, driver.in_background
+        if hidden:
+            extra = {"open_app": (OPEN_HIDDEN, opener.open)}
+            extra |= {tool["name"]: (tool, getattr(self.background, tool["name"])) for tool in BACKGROUND_TOOLS}
+        elif opener:
             extra = {"open_app": (OPEN_APP, opener.open), "show_plan": (SHOW_PLAN, self.show_plan),
                      "read_window": (READ_WINDOW, driver.read_window)}
+        if opener:
             extra |= {tool["name"]: (tool, getattr(self.files, tool["name"])) for tool in FILE_TOOLS}
         if self.agent is None:
             self.agent = Agent(driver, control, name, self.ask, client=self.client,
@@ -569,7 +614,7 @@ class DoPage:
         agent = self.agent
         agent.driver, agent.control = driver, control
         if opener:
-            agent.use(extra)
+            agent.use(extra, hidden)
         agent.limits = limits = Limits(self.settings.steps, self.settings.dollars)
         agent.progress = lambda steps, spent: self.tell("numbers", steps, limits.steps, spent)
         agent.waiting = lambda: self.tell("say", "Paused. Send a message or press Continue.")
@@ -582,19 +627,24 @@ class DoPage:
         cost = ""
         try:
             with Watch(control) as watch:
-                allowed, any_app, name = self.allowed, choice == ANY, "the practice sheet"
-                look = choice == LOOK
-                control.shares_mouse = not look
+                hidden, look = choice == BACK, choice == LOOK
+                allowed, any_app, name = self.allowed, hidden or choice == ANY, "the practice sheet"
+                control.shares_mouse = not look and not hidden
                 if choice == PRACTICE:
                     self.last_window, pid = self.open_practice(control)
                     allowed = {pid}
-                self.back_to_work()
+                if not hidden:
+                    self.back_to_work()
                 driver = Driver(control, watch, allowed, self.approve,
                                 on_target=lambda x, y: self.tell("point", x, y), on_action=self.acting,
                                 approve_app=self.approve_app if any_app else None,
-                                make_room=lambda *points: windows.move_off(self.handle, points),
+                                make_room=self.make_room, in_background=hidden,
                                 blocked=self.settings.blocked, careful=self.settings.careful, look_only=look)
-                agent = self._agent(driver, control, name, AppOpener(driver) if any_app else None)
+                opener = AppOpener(driver) if any_app else None
+                if hidden:
+                    opener = AppOpener(driver, self.background.present, self.background.tuck_away)
+                agent = self._agent(driver, control, name, opener)
+                self.background.driver = driver
                 while self.early:
                     agent.add_note(self.early.pop(0))
                 if self.files.root and any_app:
@@ -611,6 +661,12 @@ class DoPage:
             self.tell("end", str(reason), cost)
         except Exception as error:  # never leave the window saying it is still running
             self.tell("end", f"Something went wrong: {error}", cost)
+        finally:
+            self.background.settle()
+
+    def make_room(self, *points):
+        for handle in (self.handle, *self.extra_handles):
+            windows.move_off(handle, points)
 
     def open_practice(self, control):
         if not self.sheet or self.sheet.process.poll() is not None:
@@ -652,6 +708,7 @@ class DoPage:
                 self.heard(*values)
             elif kind == "end":
                 self.finish(*values)
+            self.on_event(kind, *values)
         paused = bool(self.control and self.control.paused and not self.control.stopped and not self.asking)
         if paused and self.go["state"] == "disabled":
             self.message.configure(text="Paused. Send a message or press Continue.")
@@ -683,7 +740,7 @@ class DoPage:
         self.halt.configure(state="disabled", bg="SystemButtonFace", fg="SystemButtonText")
         for control in (self.scope, self.fresh):
             control.configure(state="normal")
-        self.folder.configure(state="normal" if self.choice.get() == ANY else "disabled")
+        self.folder.configure(state="normal" if self.choice.get() in (ANY, BACK) else "disabled")
         # An instruction can arrive just as the task ends. After Stop, it must not restart anything.
         late = self.agent.take_notes() if self.agent else []
         if late and message.startswith("Done."):
@@ -691,6 +748,9 @@ class DoPage:
 
     def close(self):
         self.stop()
+        if self.thread:
+            self.thread.join(1)
+        self.background.settle()  # in case the task is still waiting for the AI
         self.speaker.hush()
         if self.sheet:
             self.sheet.close()

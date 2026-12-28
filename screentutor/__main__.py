@@ -9,12 +9,13 @@ def main():
                         help="try a scripted lesson; no API key, nothing leaves your PC")
     parser.add_argument("--practice-run", action="store_true",
                         help="watch a scripted task use your mouse in a practice sheet; no AI")
+    parser.add_argument("--background", action="store_true",
+                        help="run out of sight; hold Ctrl+Alt+V to speak a command")
     args = parser.parse_args()
     if sys.platform != "win32":
         sys.exit("Screen Tutor only runs on Windows.")
 
     from . import windows
-    from .app import App
 
     windows.use_real_pixels()
     if args.practice_run:
@@ -22,7 +23,23 @@ def main():
 
         autopilot.main()
         return
+    if args.background:
+        from tkinter import messagebox
+
+        from .popup import Popup, only_one
+
+        if not only_one():
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showinfo("Screen Tutor", "It is already running. Look for its icon near the clock.")
+            return
     root = tk.Tk()
+    if args.background:
+        root.withdraw()  # before anything is drawn, so nothing flashes up
+        popup = Popup(root)
+        popup.notice("Screen Tutor is starting. The first time can take half a minute.", 60)
+        root.update()
+    from .app import App  # slow to load
     if args.demo:
         from .practice import GOAL, DemoTutor, PracticeSheet
 
@@ -32,8 +49,19 @@ def main():
 
         from .doer import add_do_it_mode
 
-        add_do_it_mode(root, App(root, AITutor()))
+        tutor_app = App(root, AITutor())
+        page = add_do_it_mode(root, tutor_app)
+        if args.background:
+            from .quiet import Quiet
+
+            Quiet(root, page, tutor_app, popup=popup)
     root.mainloop()
+
+
+def background():
+    """Starts without a console window."""
+    sys.argv[1:] = ["--background"]
+    main()
 
 
 if __name__ == "__main__":

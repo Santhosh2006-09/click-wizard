@@ -13,6 +13,7 @@ OFF_LIMITS = re.compile(
     r"terminal|command prompt|powershell|\bcmd\b|bash|\bwsl\b|registry|task manager|^run$|uninstall|"
     r"windows tools|windows security|system configuration|computer management|credential", re.IGNORECASE)
 OPEN_SECONDS = 15
+FRAME = "applicationframehost.exe"
 
 
 def installed() -> dict[str, str]:
@@ -32,8 +33,10 @@ def pick(name, names) -> str | None:
 
 
 class AppOpener:
-    def __init__(self, driver):
+    def __init__(self, driver, present=None, restore=windows.restore):
         self.driver = driver
+        self.restore = restore  # un-minimises a window
+        self.present = present  # (window, all found, was it started, what was in front) -> text for the AI
 
     def open(self, name) -> str:
         """Bring an app to the front, starting it if needed. Asks the user first."""
@@ -43,8 +46,9 @@ class AppOpener:
             raise Refused("Terminals and system tools are off limits.")
         found = [w for w in inspector.open_windows() if is_window_of(w, name)]
         if found:
+            found[0] = self._wake(found[0])
             self.driver.use_app(found[0])
-            return self._show(found[0], found)
+            return self._show(found[0], found, False)
 
         names = installed()
         match = pick(name, names)
@@ -57,22 +61,36 @@ class AppOpener:
             raise Refused(f"The user has blocked {match}.")
         self.driver.ask_for_app(match)
 
-        before = {w.window for w in inspector.open_windows()}
+        before, front = {w.window for w in inspector.open_windows()}, inspector.foreground()
         control.check()
         os.startfile("shell:AppsFolder\\" + names[match])
         end = time.monotonic() + OPEN_SECONDS
         while time.monotonic() < end:
-            control.sleep(0.2)
+            control.sleep(0.05)
             new = [w for w in inspector.open_windows() if w.window not in before]
             for window in new:
                 if is_window_of(window, match) and can_be_allowed(window) and not self.driver.is_blocked(window):
                     self.driver.allowed.add(window.app)
-                    control.sleep(0.8)  # lets the window finish drawing
-                    return self._show(window, [window])
+                    return self._show(window, [window], True, front)
         # A window with an unexpected name is not covered by the approval: using it asks again.
-        return f"{match} was started, but its window was not recognised. Take a screenshot."
+        return f"{match} was started, but its window was not recognised. Look for it again."
 
-    def _show(self, target, found):
+    def _wake(self, target):
+        """Windows separates a minimised Store app from its frame, which hides whose window it is."""
+        if target.app != FRAME or not windows.is_minimised(target.window):
+            return target
+        self.restore(target.window)
+        end = time.monotonic() + 2
+        while target.app == FRAME and time.monotonic() < end:
+            self.driver.control.sleep(0.05)
+            target = inspector.describe_window(target.window)
+        return target
+
+    def _show(self, target, found, started, front=0):
+        if self.present:
+            return self.present(target, found, started, front)
+        if started:
+            self.driver.control.sleep(0.8)  # lets the window finish drawing
         in_front = windows.show(target.window)
         self.driver.control.sleep(0.3)
         others = [f'"{w.title}"' for w in found[1:4]]

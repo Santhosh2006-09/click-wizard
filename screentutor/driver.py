@@ -37,13 +37,15 @@ class Driver:
     """Points are in pixels of the screenshots that `screenshot` returns."""
 
     def __init__(self, control, watch, allowed, approve=None, on_target=None, on_action=None,
-                 approve_app=None, make_room=None, blocked=(), careful=False, look_only=False):
+                 approve_app=None, make_room=None, blocked=(), careful=False, look_only=False,
+                 in_background=False):
         self.control, self.watch = control, watch
         self.allowed = allowed  # shared, so an approval lasts for the whole conversation
         self.declined = set()
         self.blocked = tuple(blocked)  # app names the user never wants touched
         self.careful = careful  # ask before every click, key and piece of text
         self.look_only = look_only
+        self.in_background = in_background  # never bring a window forward on our own
         self.approve_app = approve_app  # app name -> bool; None means no other app may be used
         self.make_room = make_room or (lambda *_points: None)  # moves our window off these points
         self.approve = approve or (lambda _action, _target, _reason: False)
@@ -108,7 +110,7 @@ class Driver:
                 raise Refused(verdict.reason)
             if verdict.decision is Decision.ASK_APP:
                 self.use_app(target)
-                windows.bring_back(target.window)
+                self._bring_back(target.window)
                 continue
             if verdict.decision is Decision.RUN:
                 return target
@@ -117,9 +119,13 @@ class Driver:
             self.control.check()
             if not yes:
                 raise Refused("The user did not allow it.")
-            windows.bring_back(target.window)
+            self._bring_back(target.window)
             approved = target
         raise Refused("The screen kept changing.")
+
+    def _bring_back(self, window):
+        if not self.in_background or self.control.shares_mouse:
+            windows.bring_back(window)
 
     def is_blocked(self, target):
         return any(is_window_of(target, name) for name in self.blocked)

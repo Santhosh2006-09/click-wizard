@@ -21,6 +21,7 @@ class Settings:
     month_dollars: float = 20.0
     careful: bool = False  # ask before every action
     read_aloud: bool = False
+    background_ok: bool = False  # agreed to what background commands send
     blocked: list = field(default_factory=list)  # app names
     later: list = field(default_factory=list)  # [when, command], with when as an ISO time
     model: str = ""  # empty means the default
@@ -36,6 +37,7 @@ class Settings:
             loaded.tasks = {str(k): str(v) for k, v in dict(loaded.tasks).items()}
             loaded.model = str(loaded.model)
             loaded.set_month(loaded.month_dollars)
+            loaded.background_ok = loaded.background_ok is True
             loaded.careful, loaded.read_aloud = bool(loaded.careful), bool(loaded.read_aloud)
             loaded.blocked = [str(name) for name in list(loaded.blocked)]
             loaded.later = [[datetime.fromisoformat(when).isoformat(), str(what)] for when, what in loaded.later]

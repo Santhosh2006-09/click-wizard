@@ -1,14 +1,16 @@
 # PRD: Screen Tutor
 
-**Status:** Version 2, 24 December 2026
+**Status:** Version 3, 28 December 2026
 **Product:** a Python app for Windows that teaches you software, or does the task for you while you watch
 
 ## 1. Summary
 
-Screen Tutor has two modes in one small window.
+Screen Tutor has three ways of working.
 
 - **Teach me** highlights where to click, one step at a time. You do the clicking.
 - **Do it for me** is a conversation. You ask for something, and it uses your apps and files to do it. You approve each app, can add instructions while it works, and can stop it instantly.
+
+- **In the background** has no window. You hold a key, say what you want, and carry on while it works out of sight (section 6).
 
 It is inspired by [OpenAI Skydive](https://openai.com/index/meet-skydive/) and [Claude Cowork](https://claude.com/cowork), which are commercial products. This one is small enough for one person to read, change and explain.
 
@@ -62,6 +64,7 @@ From public descriptions in December 2026. "Tested" means tested here with scrip
 | Voice | Yes | Not checked | Tested with sound files, not a microphone |
 | Teach by pointing | Yes | Not checked | Tested in the demo |
 | Windows | Mac at launch | Yes | Yes |
+| Work without taking the mouse or screen | Not checked | Not checked | Tested, in apps that describe their controls |
 | Real-time speed | Yes, from live video | No | No. It works from screenshots, with a pause between steps |
 
 Real-time speed needs a model that watches video. That is the largest gap, and this design cannot close it.
@@ -108,6 +111,15 @@ Real-time speed needs a model that watches video. That is the largest gap, and t
 5. Moving the mouse or pressing a key pauses it. **Continue**, or a new instruction, carries on.
 6. It ends with a short summary and the cost. A follow-up keeps the conversation.
 
+### In the background
+
+1. Hold **Ctrl+Alt+V**, speak, and let go. A small message shows what was heard.
+2. It uses the first of these that can do the job: file tools, then pressing an app's buttons directly, then the real mouse.
+3. Messages appear only for a question, a risky step or the result. They never take the keyboard.
+4. A new command within five minutes continues the conversation. After that it starts fresh, and apps and folders ask again.
+
+The mouse always needs its own yes, because it also means sending pictures of the whole screen. Saying "no" aloud works. Saying "yes" does not, because speech is misheard too easily.
+
 ## 7. Requirements
 
 **Built** means it passes its automated or live test. **Needs AI** means the code is there, but only a run with the live AI can prove it.
@@ -127,6 +139,11 @@ Real-time speed needs a model that watches video. That is the largest gap, and t
 | C9 | Take new instructions while working | The rest of the old plan is dropped | Built |
 | C10 | Keep context for follow-ups | Earlier messages are sent again unchanged | Built |
 | C11 | Offer a task at a chosen time | Nothing starts without a click | Built |
+| C12 | Work with no window | Only an icon and small messages appear | Built |
+| C13 | Speak by holding a key | Sound is recorded only while the keys are held, and deleted after it becomes text | Built. The microphone records, but real speech is not tried |
+| C14 | Use an app without the mouse or keyboard | Calculator shows 15 while off screen, and no input is sent | Built |
+| C15 | Leave the user's work alone | The window in front stays in front, and moving the mouse does not pause it | Built |
+| C16 | Put windows back | Each returns to its place, behind the others, when the command ends | Built. Not if the app is forced to close partway |
 
 ### Files
 
@@ -139,6 +156,9 @@ Real-time speed needs a model that watches video. That is the largest gap, and t
 | F5 | Undo moves, renames and new files | The folder is as it was | Built. Files sent to the Recycle Bin are restored from there |
 | F6 | Do not create programs, scripts or shortcuts | `.bat`, `.py`, `.lnk` and similar are refused | Built |
 | F7 | Do not read files that look like passwords or keys | `.env` and key files are refused, and skipped in searches | Built, by name only |
+| F8 | Make and edit Word and Excel files | They open correctly in Office, and Undo restores the old version | Built |
+| F9 | Never lose parts of a workbook | Files with charts, pictures, macros or newer formatting are refused | Built |
+| F10 | Keep formulas inside the file | Formulas that reach the internet or other files are refused | Built |
 
 ### Safety
 
@@ -163,8 +183,9 @@ If S1 cannot register its shortcut because another program uses it, the mode doe
 |---|---|---|
 | **Free** | Look, zoom, wait, list and read files in the chosen folder | Runs |
 | **Normal** | Click an ordinary button, type in a document, move or rename files | Runs in approved apps and the chosen folder |
-| **Ask once** | Use an app for the first time | Lasts until New task |
-| **Ask every time** | Delete, send, submit, post, save, install, accept terms, close, replace a file, press Enter in a browser or chat app | Needs a yes for that exact action |
+| **Ask once** | Use an app, a folder chosen by voice, or change a Word or Excel file for the first time | Lasts until New task |
+| **Ask once per command** | Use the mouse and screen during background work | Lasts until the command ends |
+| **Ask every time** | Delete, send, submit, post, save, install, accept terms, close, replace a file, open a web link, press Enter in a browser or chat app | Needs a yes for that exact action |
 | **Blocked** | Password boxes, payments, terminals, the Run box, administrator apps, the taskbar and Start menu, its own window | Always refused |
 
 **When the app cannot tell what is under the pointer, it asks.** Some games, drawing apps and remote desktops do not describe their controls to Windows, so they ask often.
@@ -192,8 +213,10 @@ Request -> Agent loop -> AI picks an action
 | Driver | `driver.py` | Checks, then clicks and types |
 | Rules | `policy.py` | Run, ask or refuse. No AI and no Windows calls |
 | Inspector | `inspector.py` | Finds the app and control, and reads window text |
+| Background | `background.py` | Lists and presses controls through Windows' accessibility interface |
+| Out of sight | `quiet.py`, `tray.py`, `popup.py` | Icon, hold-to-talk and messages |
 | Apps | `apps.py` | Finds and opens apps by name |
-| Files | `files.py`, `documents.py` | Folder work, undo, search and reading documents |
+| Files | `files.py`, `documents.py`, `office.py` | Folder work, undo, search, and Word and Excel files |
 | Voice | `voice.py` | Windows speech, offline |
 | Tasks | `tasks.py` | Blanks, times and guides |
 | Storage | `store.py` | Settings, spending and the log |
@@ -208,18 +231,23 @@ Request -> Agent loop -> AI picks an action
 - **Screenshots are JPEG, at most 1920x1080,** to stay within the size of one request.
 - **An app is approved by its program name.** Settings and Calculator share one Windows frame, so the app looks inside the frame for the real program.
 
+- **Background work uses controls, not pictures.** Pressing a button this way took about 5 milliseconds, and each answer already says what changed, so fewer AI replies are needed. It uses low effort to answer sooner. How well that works is not measured.
+- **Speech runs in a helper that stays loaded.** A sentence takes about 0.2 seconds to become text.
+
 ### Alternatives considered
 
 | Option | Why not |
 |---|---|
 | A fixed script for each task | Reliable, but only for tasks planned in advance |
-| Only Windows control names, with no screenshots | Fails in apps that do not describe their controls |
+| Only Windows control names, with no screenshots | Fails in apps that do not describe their controls. The background mode starts this way and can ask for the mouse |
 | Live video | Needs a different kind of model, and costs more |
 | Cloud speech recognition | More accurate, but sends your voice to another company |
 
 ## 10. Privacy, risk and cost
 
 **Privacy.** While it works, pictures of the whole main screen go to the AI provider, including notifications. With a folder chosen, its file names and the files the AI opens are sent too. The default model requires the provider to keep data for 30 days. Settings, the log and spending stay on the PC, in `%LOCALAPPDATA%\ScreenTutor`. Saved tasks are stored as typed, so do not put secrets in them.
+
+In the background, the text and controls of the apps it uses are sent instead of the screen, and sometimes a picture of one window.
 
 **The main risk is that it runs on a real laptop.** The AI provider advises using a separate virtual machine with no personal accounts. The controls here reduce the risk but do not remove it. Start with the practice sheet, then unimportant files.
 
@@ -274,12 +302,14 @@ The two zero targets block release. Tests can show problems, but cannot prove th
 | 3 | Approvals, consent and limits | Built. The safety set with the live AI is still to do |
 | 4 | Any approved app, files and follow-ups | Built. The ten test tasks are still to do |
 | 5 | The ten features in section 5 | Built |
-| 6 | README, demo video and first release | README done |
+| 6 | Background mode | Built. The live run is still to do |
+| 7 | README, demo video and first release | README done |
 
 ## 13. Ideas for later
 
 - Pictures in saved guides, cut to the app's own window
-- Better offline speech recognition
+- Better offline speech recognition, which matters more now that commands are spoken
+- Scrolling and pressing keys in the background
 - A second monitor
 - Risky words in Hindi, Tamil and other languages
 - An installer, so Python is not needed

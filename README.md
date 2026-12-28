@@ -1,6 +1,6 @@
 # Screen Tutor
 
-Screen Tutor helps with Windows apps in two ways. **Teach me** shows you where to click, one step at a time. **Do it for me** uses your apps and files to finish a task while you watch.
+Screen Tutor helps with Windows apps in three ways. **In the background** does what you say while you keep using your PC. **Teach me** shows you where to click, one step at a time. **Do it for me** uses your apps and files to finish a task while you watch.
 
 ![Screen Tutor highlighting the PivotTable button in a practice spreadsheet](docs/demo.png)
 
@@ -59,9 +59,27 @@ To watch the controls run a scripted task with no AI:
 .venv\Scripts\python -m screentutor --practice-run
 ```
 
+## In the background
+
+**Also new, and not yet tested with the live AI.** It has no window, only an icon near the clock.
+
+```powershell
+.venv\Scripts\screen-tutor-background
+```
+
+1. Hold **Ctrl+Alt+V**, say what you want done, and let go.
+2. Say yes or no when a small message asks to use an app or folder, or to do something risky.
+3. Keep working. A message tells you when it is done. **Ctrl+Alt+Q** stops it.
+
+It works on files directly, including making and editing Word and Excel files, and presses the buttons of other apps without your mouse. Apps it opens stay off screen until it finishes. Some apps, such as games and drawing apps, only work with the real mouse, so it asks before using that. Click the icon to open the full window, or right-click it to quit.
+
+Speech recognition is the offline one built into Windows. Check the message that shows what it heard.
+
 ## Privacy
 
 **Teach me:** each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider.
+
+**In the background:** your commands, the text and controls of the apps it uses, and the files it opens are sent. Sometimes a picture of one app's window is sent too. Your whole screen is sent only if you allow the mouse.
 
 **Do it for me:** screenshots of your whole main screen are sent throughout the task. If you choose a folder, its file names and the files the AI opens are sent too. It asks for your consent first. Speech is handled by Windows on your PC. Settings and an activity log are kept in `%LOCALAPPDATA%\ScreenTutor`.
 
@@ -86,7 +104,9 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 | `screentutor/driver.py` | Checks each action, then clicks or types |
 | `screentutor/agent.py` | Works through a task with the AI, within step and cost limits |
 | `screentutor/apps.py` | Finds and opens apps by name |
-| `screentutor/files.py`, `documents.py` | File work in one folder, undo, search and document text |
+| `screentutor/background.py` | Uses apps without the mouse or screen |
+| `screentutor/quiet.py`, `tray.py`, `popup.py` | Icon, hold-to-talk and small messages |
+| `screentutor/files.py`, `documents.py`, `office.py` | File work in one folder, undo, search, and Word and Excel files |
 | `screentutor/voice.py`, `tasks.py`, `store.py` | Speech, saved tasks and guides, settings and log |
 | `screentutor/doer.py` | "Do it for me" page |
 | `screentutor/autopilot.py` | Scripted practice run |
@@ -104,7 +124,7 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 .venv\Scripts\python -m pytest
 ```
 
-The live tests use your real mouse and keyboard for about two minutes, so keep your hands off:
+The live tests use your real mouse and keyboard for about three minutes, so keep your hands off:
 
 ```powershell
 .venv\Scripts\python -m pytest -m live

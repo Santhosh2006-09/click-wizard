@@ -134,6 +134,15 @@ def bring_back(window):
     user32.SetForegroundWindow(wintypes.HWND(window))
 
 
+def is_minimised(window) -> bool:
+    return bool(user32.IsIconic(wintypes.HWND(window)))
+
+
+def restore(window):
+    """Un-minimise a window without giving it the keyboard."""
+    user32.ShowWindow(wintypes.HWND(window), 4)
+
+
 def show(window) -> bool:
     """Bring a window to the front, even from the background. True if it worked."""
     handle = wintypes.HWND(window)
@@ -170,6 +179,20 @@ def move_off(handle, points, margin=12):
         if not covers(left, top):
             user32.SetWindowPos(wintypes.HWND(handle), None, left, top, 0, 0, 0x0015)
             return
+
+
+def work_area():
+    """The screen without the taskbar, as left, top, right, bottom."""
+    area = wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(area), 0)
+    return area.left, area.top, area.right, area.bottom
+
+
+def never_activate(window):
+    """Clicks work, but the window does not take the keyboard or appear in the taskbar."""
+    handle = _handle(window)
+    style = user32.GetWindowLongW(handle, GWL_EXSTYLE)
+    user32.SetWindowLongW(handle, GWL_EXSTYLE, style | 0x08000000 | 0x80)
 
 
 def set_name(widget, name):
