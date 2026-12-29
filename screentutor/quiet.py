@@ -100,7 +100,7 @@ class Quiet:
         elif page.running:
             self._say(f'Heard: "{text}"', 2.5)
             page.send(text)
-        elif not page.settings.background_ok:
+        elif not page.free and not page.settings.background_ok:
             self._ask(doer.CONSENT_BACKGROUND, lambda yes: self._agree(text) if yes else None, "I agree", "Not now")
         else:
             self._begin(text)

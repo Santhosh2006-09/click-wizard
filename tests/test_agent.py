@@ -245,3 +245,8 @@ def test_monthly_limit(world):
     world.agent.left = lambda: 5.0
     world.agent.run("More")
     assert spent == [pytest.approx(0.0074)]
+
+
+def test_no_credit_is_said_plainly(world):
+    with pytest.raises(AgentError, match="no API credit"):
+        world.run("Your credit balance is too low to access the Anthropic API.")

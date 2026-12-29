@@ -10,6 +10,7 @@ from ctypes import wintypes
 from PIL import Image
 
 from . import inspector, windows
+from .apps import FRAME
 from .driver import MAX_TEXT, Refused
 from .files import _tool
 from .policy import Action
@@ -102,8 +103,14 @@ class Background:
     def _window(self, number):
         if not 1 <= number <= len(self.windows) or not windows.exists(self.windows[number - 1]):
             raise Refused(f"There is no window {number}. Use open_app.")
-        target = inspector.describe_window(self.windows[number - 1])
+        handle = self.windows[number - 1]
+        target = inspector.describe_window(handle)
         self.driver.control.check()
+        if windows.is_minimised(handle):  # such as by Win+D; a Store app then hides which app it is
+            self.tuck_away(handle)
+            end = time.monotonic() + 2
+            while (target := inspector.describe_window(handle)).app == FRAME and time.monotonic() < end:
+                self.driver.control.sleep(0.05)
         self.driver.use_app(target)
         return target
 
@@ -254,6 +261,37 @@ class Background:
             self.driver.control.sleep(0.03)
         return ("Pressed, but the app is still busy. " if busy else "") + self._after(handle, before, front)
 
+    def _find(self, window, name) -> int:
+        """The number of a control in the last list of a window, from its name or from "[12]"."""
+        lines = self.seen.get(self._window(window).window, {})
+        if (number := re.fullmatch(r"\s*\[(\d+)\]\s*", name)) and int(number[1]) in lines:
+            return int(number[1])
+        wanted = " ".join(name.split()).casefold()
+        named = {i: line for i, line in lines.items() if (part := re.match(r'[^"]*"(.*?)"(?= = "| \(|$)', line))
+                 and part[1].casefold() == wanted}
+        usable = {i: line for i, line in named.items()
+                  if (element := self.controls.get(i)) and self._usable(element[0])}
+        if len(usable) == 1:
+            return next(iter(usable))
+        if usable:
+            choices = "\n".join(f"[{i}] {line}" for i, line in list(usable.items())[:10])
+            raise Refused(f'More than one control is called "{name}". Send the number in brackets instead:\n{choices}')
+        raise Refused(f'Window {window} has no "{name}" to use. Copy a name exactly from the list.')
+
+    @staticmethod
+    def _usable(element) -> bool:
+        try:
+            return any(element.GetCurrentPropertyValue(d) for d in (CAN_TOGGLE, CAN_SELECT, CAN_INVOKE, CAN_EXPAND, CAN_SET))
+        except (COMError, OSError):
+            return False
+
+    def press_named(self, window, names) -> str:
+        """All names are looked up before anything is pressed, so a wrong one presses nothing."""
+        return self.press([self._find(window, name) for name in names])
+
+    def fill_named(self, window, box, text) -> str:
+        return self.fill(self._find(window, box), text)
+
     def _press(self, element, handle) -> bool:
         _automation, client = inspector._automation()
         try:
@@ -379,4 +417,11 @@ BACKGROUND_TOOLS = [
     _tool("use_mouse", "Ask the user to let you use the real mouse, keyboard and screen for the rest of this command. "
           "Only when a step cannot be done any other way. Say which step in a few plain words.", reason=TEXT),
 ]
-
+# Small models mix up a control's number with what it says, such as [32] and "Two", so they use names.
+BY_NAME = {
+    "press": _tool("press", "Press one or more controls of a window in order: buttons, tabs, menus, check boxes and list "
+                   'items. Copy each name exactly as listed, such as "Save". The answer says what changed. Send a whole '
+                   "sequence in one call.", window=NUMBER, names={"type": "array", "items": TEXT}),
+    "fill": _tool("fill", "Replace the text in a box. Copy its name exactly as listed. The answer says what changed.",
+                  window=NUMBER, box=TEXT, text=TEXT),
+}

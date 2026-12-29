@@ -152,6 +152,11 @@ def show(window) -> bool:
         user32.ShowWindow(handle, 9)  # restore
     if user32.SetForegroundWindow(handle) and user32.GetForegroundWindow() == window:
         return True
+    # Windows refuses while the user is busy in another window, unless we sent the latest input. This one does nothing.
+    nothing = mouse_input(0)
+    user32.SendInput(1, ctypes.byref(nothing), ctypes.sizeof(Input))
+    if user32.SetForegroundWindow(handle) and user32.GetForegroundWindow() == window:
+        return True
     ours = kernel32.GetCurrentThreadId()
     front = user32.GetWindowThreadProcessId(wintypes.HWND(user32.GetForegroundWindow()), None)
     user32.AttachThreadInput(ours, front, True)

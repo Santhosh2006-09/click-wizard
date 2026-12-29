@@ -115,6 +115,8 @@ class AITutor:
         except anthropic.RateLimitError as error:
             raise TutorError("Too many requests. Wait a moment, then try again.") from error
         except anthropic.APIStatusError as error:
+            if "credit balance" in str(error.message):
+                raise TutorError("Your Claude account has no API credit. Add some in the Claude Console.") from error
             raise TutorError(f"The AI service returned an error: {error.message}") from error
         except anthropic.APIConnectionError as error:
             raise TutorError("Could not reach the AI service. Check your internet.") from error

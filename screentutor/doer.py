@@ -8,13 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from . import inspector, look, tasks, voice, windows
+from . import inspector, local, look, tasks, voice, windows
 from .agent import (
     DEFAULT_MODEL, OPEN_APP, PRICES, READ_WINDOW, SHOW_PLAN, Agent, AgentError, Limits, cost_of,
 )
 from .apps import AppOpener
 from .autopilot import Sheet
-from .background import BACKGROUND_TOOLS, Background
+from .background import BACKGROUND_TOOLS, BY_NAME, Background
 from .control import RunControl, Stopped
 from .driver import Driver, Refused
 from .files import FILE_TOOLS, Files
@@ -37,7 +37,9 @@ HINTS = {BACK: "Keep using your PC. Ctrl+Alt+Q stops it.",
          ANY: "Move the mouse or press a key to pause it. Ctrl+Alt+Q stops it.",
          LOOK: "It is only looking. Ctrl+Alt+Q stops it.", PRACTICE: "Move the mouse or press a key to pause it. Ctrl+Alt+Q stops it."}
 IDLE_HINT = "Ctrl+Alt+N brings this window up from any app."
-MODELS = {"claude-opus-5-6": "Opus 5.6, more capable", "claude-sonnet-5-6": "Sonnet 5.6, half the price"}
+MODELS = {"claude-opus-5-6": "Opus 5.6, more capable", "claude-sonnet-5-6": "Sonnet 5.6, half the price",
+          local.MODEL: "Free, on this PC"}
+ONLY_BACKGROUND = "The free AI only works in the background. Choose that above, or pick Claude in Settings."
 CONSENT = (
     "While a task runs, pictures of your whole main screen are sent to Anthropic, the AI provider, "
     "which may keep them for 30 days. That includes notifications and any other window you can see. "
@@ -433,7 +435,7 @@ class DoPage:
         blocked.insert(0, ", ".join(settings.blocked))
         window.boxes.append(blocked)
 
-        heading("AI model")
+        heading("AI model", "The free one is slower and less capable, and only works in the background")
         model = tk.StringVar(window, value=settings.model or DEFAULT_MODEL)
         choices = look.menu(window)
         picker = look.menu_button(window, MODELS.get(model.get(), model.get()), choices)
@@ -504,6 +506,15 @@ class DoPage:
         self.say("")
         self.count("")
 
+    @property
+    def model(self):
+        return os.environ.get("SCREEN_TUTOR_MODEL") or self.settings.model or DEFAULT_MODEL
+
+    @property
+    def free(self):
+        """Whether the next command runs on this PC. A conversation keeps the AI it started with."""
+        return self.agent.free if self.agent else self.model == local.MODEL
+
     def send(self, text=""):
         """Start, add an instruction, or answer a question, whichever fits."""
         text = text or self.entry.get().strip()
@@ -534,7 +545,10 @@ class DoPage:
             return
         # Agreeing to send one app's text is not agreeing to send the whole screen, so these are separate.
         hidden = self.choice.get() == BACK
-        if not (self.settings.background_ok if hidden else self.agreed):
+        if self.free and not hidden:
+            self.say(ONLY_BACKGROUND)
+            return
+        if not self.free and not (self.settings.background_ok if hidden else self.agreed):
             if not messagebox.askokcancel("Before it starts", CONSENT_BACKGROUND if hidden else CONSENT,
                                           parent=self.root):
                 return
@@ -707,14 +721,18 @@ class DoPage:
             extra |= {tool["name"]: (tool, getattr(self.files, tool["name"])) for tool in FILE_TOOLS}
         if self.agent is None:
             self.agent = Agent(driver, control, name, self.ask, client=self.client,
-                               model=os.environ.get("SCREEN_TUTOR_MODEL") or self.settings.model or None,
+                               model=self.model,
                                look_only=driver.look_only)
         agent = self.agent
+        if hidden and agent.free:
+            extra |= {name: (tool, getattr(self.background, f"{name}_named")) for name, tool in BY_NAME.items()}
+        agent.notice = lambda text: self.tell("say", text)
         agent.driver, agent.control = driver, control
         if opener:
             agent.use(extra, hidden)
         agent.limits = limits = Limits(self.settings.steps, self.settings.dollars)
-        agent.progress = lambda steps, spent: self.tell("numbers", steps, limits.steps, spent)
+        agent.progress = lambda steps, spent: self.tell("numbers", steps, limits.steps, "Free." if agent.free
+                                                        else f"About ${spent:.2f} so far.")
         agent.waiting = lambda: self.tell("say", "Paused. Send a message or press Continue.")
         agent.resumed = self.back_to_work
         agent.left = lambda: self.settings.month_dollars - self.spending.this_month()
@@ -749,8 +767,9 @@ class DoPage:
                 if self.files.root and any_app:
                     command += f"\n\n(You may use the file tools in this folder: {self.files.root})"
                 outcome = agent.run(command)
-                cost = f"{outcome.steps} steps. About ${outcome.cost:.2f}."
-                heading = {"done": "Done.", "blocked": "Could not finish.", "stopped": "Stopped."}[outcome.status]
+                cost = f"{outcome.steps} steps. " + ("Free." if agent.free else f"About ${outcome.cost:.2f}.")
+                heading = {"done": "Done.", "blocked": "Could not finish.", "stopped": "Stopped.",
+                           "answered": "Its answer:"}[outcome.status]
                 self.result = outcome.message
                 self.tell("end", f"{heading} {outcome.message}", cost)
                 self.log.add(f"Task ended: {outcome.status}. {cost}")
@@ -786,7 +805,7 @@ class DoPage:
                 self.write(values[0], "step")
             elif kind == "numbers":
                 steps, most, spent = values
-                self.count(f"Step {steps} of up to {most}. About ${spent:.2f} so far.")
+                self.count(f"Step {steps} of up to {most}. {spent}")
             elif kind == "point":
                 x, y = values
                 self.highlight.show((x - 14, y - 14, x + 14, y + 14))

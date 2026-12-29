@@ -165,6 +165,19 @@ def test_a_picture_of_a_covered_window(hidden, calculator):
     assert image.width > 200 and len(set(image.convert("RGB").resize((60, 60)).get_flattened_data())) > 10
 
 
+def test_minimising_it_halfway_does_not_stop_it(hidden, calculator):
+    """As Win+D does. A minimised Store app no longer says which app it is."""
+    def press():
+        numbers = ids(hidden.last(), "Seven", "Plus", "Eight", "Equals")
+        window = next(w.window for w in inspector.open_windows() if w.title == "Calculator")
+        windows.user32.ShowWindow(windows.wintypes.HWND(window), 7)
+        time.sleep(0.5)
+        return [call("press", controls=numbers)]
+
+    hidden.say("seven plus eight", [[call("open_app", name="Calculator")], press, [finish()]])
+    assert "Display is 15" in hidden.last()
+
+
 def test_a_minimised_app_is_used_and_minimised_again(hidden, calculator):
     hidden.say("open it", [[call("open_app", name="Calculator")], [finish()]])
     window = windows.wintypes.HWND(inspector.open_windows(CALCULATOR)[0].window)
@@ -260,6 +273,36 @@ def test_first_use_asks_for_consent(hidden):
     hidden.quiet.popup.no.invoke()
     hidden.spin(0.2)
     assert not hidden.page.running and hidden.requests == []
+
+
+def test_the_free_ai_needs_no_consent(hidden, monkeypatch):
+    replies = iter([doer.local.Reply([doer.local.Call("finish", {"status": "done", "message": "Hello."})], "tool_use", 9)])
+    monkeypatch.setattr(doer.local, "think", lambda *_a: next(replies))
+    hidden.page.settings.background_ok, hidden.page.settings.model = False, doer.local.MODEL
+    hidden.say("say hello", [])
+    assert any("Hello." in s for s in hidden.shown) and hidden.requests == []
+    assert hidden.page.settings.background_ok is False  # Claude would still ask
+
+
+def test_the_free_ai_presses_by_name(hidden, calculator, monkeypatch):
+    def use(name, /, **values):
+        return doer.local.Reply([doer.local.Call(name, values)], "tool_use", 9)
+
+    replies = iter([use("open_app", name="Calculator"), use("press", window=1, names=["Seven", "Plus", "Banana"]),
+                    use("press", window=1, names=["seven", "Plus", "Eight", "Equals"]),
+                    use("finish", status="done", message="15")])
+    answers = []
+
+    def think(_system, _tools, messages, _stopped):
+        answers.append(str(messages[-1]["content"]))
+        return next(replies)
+
+    monkeypatch.setattr(doer.local, "think", think)
+    monkeypatch.setattr(doer.local, "loaded", lambda: True)
+    hidden.page.settings.model = doer.local.MODEL
+    hidden.say("seven plus eight", [])
+    assert 'has no "Banana"' in answers[2]
+    assert "Display is 15" in answers[3]  # not 715, so the wrong list pressed nothing
 
 
 def test_the_mouse_needs_its_own_yes(hidden):

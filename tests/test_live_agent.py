@@ -388,6 +388,18 @@ def test_settings_window(screen):
     assert loaded.blocked == ["WhatsApp", "Slack"]
 
 
+def test_the_free_ai_never_uses_the_screen(screen, monkeypatch):
+    one = screen([finish()])
+    one.page.settings.model = doer.local.MODEL
+    one.page.agreed = False
+    monkeypatch.setattr(doer.messagebox, "askokcancel", lambda *_a, **_k: pytest.fail("Nothing to agree to"))
+    for choice in (doer.ANY, doer.PRACTICE, doer.LOOK):
+        one.page.choice.set(choice)
+        one.page.start("Anything")
+        assert not one.page.running and "only works in the background" in one.page.message["text"]
+    assert one.requests == []
+
+
 def test_voice_fills_the_box_and_waits(screen, monkeypatch):
     one = screen([finish()])
     monkeypatch.setattr(doer.voice, "listen", lambda: "open my notes")

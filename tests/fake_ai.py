@@ -30,8 +30,9 @@ def scripted_client(turns, requests, usage=None, before=None):
             before(len(requests))
         turn = next(turns)
         turn = turn() if callable(turn) else turn
-        if isinstance(turn, int):
-            return httpx2.Response(turn, json={"type": "error", "error": {"type": "x", "message": "no"}})
+        if isinstance(turn, (int, str)):  # an error, by number or by message
+            status, words = (turn, "no") if isinstance(turn, int) else (400, turn)
+            return httpx2.Response(status, json={"type": "error", "error": {"type": "x", "message": words}})
         blocks, stop = turn if isinstance(turn, tuple) else (turn, None)
         stop = stop or ("tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn")
         events = [{"type": "message_start", "message": {

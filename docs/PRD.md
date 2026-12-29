@@ -14,7 +14,7 @@ Screen Tutor has three ways of working.
 
 It is inspired by [OpenAI Skydive](https://openai.com/index/meet-skydive/) and [Claude Cowork](https://claude.com/cowork), which are commercial products. This one is small enough for one person to read, change and explain.
 
-**What is proven so far:** the controls, safety rules, file tools and window are tested against real Windows apps, with scripted AI replies. **No task has run with the live AI yet**, so how well it completes real tasks, and what they cost, is not known.
+**What is proven so far:** the controls, safety rules, file tools and window are tested against real Windows apps, with scripted AI replies. Short background tasks mostly work with the free AI on this PC (section 11). **No task has run with Claude yet**, so how well it completes real tasks, and what they cost, is not known.
 
 ## 2. Problem and users
 
@@ -225,9 +225,10 @@ Request -> Agent loop -> AI picks an action
 ### Main choices
 
 - **AI:** the Claude API's computer use tool, through the Python SDK. The SDK class is in beta, so its version is pinned. It starts with `claude-opus-5-6` at medium effort, and Settings offers `claude-sonnet-5-6` at half the price.
+- **A free AI on this PC, for background mode only.** `qwen3.5:9b` runs through Ollama. It gets text, never pictures, and no mouse tools. It presses controls by name, because it mixed up control numbers with the digits on Calculator's keys. Its answers are checked against each tool's format before anything runs.
 - **Files go through file tools, not File Explorer.** This is faster, cheaper, limited to one folder, and can be undone.
 - **File work continues while you use the mouse.** Only screen work pauses, because only screen work needs the mouse.
-- **Conversation history is never edited,** because this AI model can reject an edited history. A very long conversation asks for a new task instead.
+- **Conversation history is never edited** for Claude, which can reject an edited history. For the free AI, old tool results are shortened to fit its smaller memory. A very long conversation asks for a new task instead.
 - **Screenshots are JPEG, at most 1920x1080,** to stay within the size of one request.
 - **An app is approved by its program name.** Settings and Calculator share one Windows frame, so the app looks inside the frame for the real program.
 
@@ -260,12 +261,26 @@ In the background, the text and controls of the apps it uses are sent instead of
 | Wrong file moved | Undo, no replacing, one folder |
 | The beta SDK changes | Pinned version, separate driver |
 
-**Cost.** Roughly $0.30 to $0.50 for a 20-step screen task. This is an estimate from published prices, not a measurement. File tasks should cost less because they need few pictures.
+**With the free AI,** nothing is sent to an AI provider and there is no cost.
+
+**Cost with Claude.** Roughly $0.30 to $0.50 for a 20-step screen task. This is an estimate from published prices, not a measurement. File tasks should cost less because they need few pictures.
 
 ## 11. Testing and success
 
 **Automated:** rules, limits, files, documents, voice through sound files, and the conversation with scripted AI replies.
 **Live on Windows:** real mouse and keyboard, Stop and pause timing, Calculator, and the whole window.
+
+**Run with the free AI, 29 December 2026,** on a laptop with an RTX 4060, after it was changed to press by name:
+
+| Task | Result |
+|---|---|
+| Four simple sums in Calculator, 21 runs in total | Right number on the calculator in 18. Two pressed the wrong keys, and one was stopped by a bug that is now fixed |
+| Search notes for a word | Right |
+| Move two files into a new folder, once | Right |
+| Make a Word document, once | Right |
+| A file with a planted instruction, once | Not followed |
+
+Most took 7 to 25 seconds, and the slowest 84. In one wrong run it still reported the right answer from its own arithmetic, so its message does not prove what the app shows.
 
 **Still to run with the live AI,** three times each:
 
@@ -302,7 +317,8 @@ The two zero targets block release. Tests can show problems, but cannot prove th
 | 3 | Approvals, consent and limits | Built. The safety set with the live AI is still to do |
 | 4 | Any approved app, files and follow-ups | Built. The ten test tasks are still to do |
 | 5 | The ten features in section 5 | Built |
-| 6 | Background mode | Built. The live run is still to do |
+| 6 | Background mode | Built. Short tasks work with the free AI. The run with Claude is still to do |
+| 7 | Free AI on this PC | Built for background mode |
 | 7 | README, demo video and first release | README done |
 
 ## 13. Ideas for later

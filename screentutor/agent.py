@@ -14,12 +14,15 @@ from anthropic.tools.computer import (
     BetaScreenshotResult,
 )
 
+from . import local
 from .control import Paused, Stopped
 from .driver import Refused
 
 DEFAULT_MODEL = "claude-opus-5-6"
 # Dollars per million tokens: input, output, cache read. Writing the cache costs 1.25x input.
-PRICES = {"claude-opus-5-6": (4, 20, 0.20), "claude-sonnet-5-6": (2, 10, 0.10)}
+PRICES = {"claude-opus-5-6": (4, 20, 0.20), "claude-sonnet-5-6": (2, 10, 0.10),
+          local.MODEL: (0, 0, 0)}
+NO_CREDIT = "Your Claude account has no API credit. Add some in the Claude Console, or choose the free AI in Settings."
 UNSUPPORTED = ("hold_key", "left_mouse_down", "left_mouse_up")
 MAX_PICTURES = 24_000_000  # characters of picture data; the service accepts 32 MB a request
 CACHE_SECONDS = 280  # after this long without a request, the whole history costs full price again
@@ -67,6 +70,14 @@ first. The user can undo changes.
 before you use each app. Terminals and system settings for security are off limits.
 3. use_mouse, only when nothing else works, such as drawing or games.
 Use show_window or open_link when the user asked to see or open something."""
+FREE_IN_BACKGROUND = """\
+You work out of sight. For anything about files, including Word and Excel documents, call use_folder first, then the \
+other file tools. The user can undo changes.
+For anything else call open_app, which opens an app out of sight and lists its controls, then press and fill them by \
+name. The user is asked before you use each app.
+On a keypad press each number from left to right: 0.75 is "Zero", "Decimal separator", "Seven", "Five".
+Use show_window or open_link only when the user asked to see or open something.
+Never work out or guess a result yourself when the user asked for it from an app: read it from what the tools report."""
 ANY_APP = """\
 Use open_app to start an app or bring it to the front. The user is asked before you use each app. \
 The taskbar, Start menu and terminals are off limits.
@@ -79,6 +90,7 @@ ONE_APP = "You may only use this app: {app}. Anything aimed at another window is
 
 NO_SCREEN = {"use_folder", "list_files", "read_file", "search_files", "write_file", "write_word", "edit_word",
              "write_excel", "make_folder", "move_files", "recycle_files", "show_plan"}
+NOT_FOR_FREE = {"use_mouse", "picture_of_window"}  # it works from text only
 NOT_YET = "The mouse, keyboard and screen are off limits until the user allows use_mouse."
 
 READ_WINDOW = {
@@ -157,7 +169,7 @@ class Limits:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # done, blocked or stopped
+    status: str  # done, blocked, stopped, or answered when it replied without saying it had finished
     message: str
     steps: int
     cost: float
@@ -264,6 +276,10 @@ class Agent:
     def __init__(self, driver, control, app, ask, extra=None, progress=None, waiting=None, resumed=None,
                  client=None, model=None, limits=None, look_only=False):
         self.driver, self.control = driver, control
+        self.model = model or os.environ.get("SCREEN_TUTOR_MODEL", DEFAULT_MODEL)
+        if self.model not in PRICES:
+            raise AgentError(f"The price of {self.model} is not known, so the spending limit would not work.")
+        self.free = self.model == local.MODEL
         self.ask = ask  # question -> answer
         self.extra, self.scope = {}, ONE_APP.format(app=app)
         self.checking, self.effort = BY_SCREEN, "medium"
@@ -277,9 +293,6 @@ class Agent:
         self.progress = progress or (lambda _steps, _cost: None)
         self.waiting = waiting or (lambda: None)  # called when the user takes over
         self.resumed = resumed or (lambda: None)  # called when the user presses Continue
-        self.model = model or os.environ.get("SCREEN_TUTOR_MODEL", DEFAULT_MODEL)
-        if self.model not in PRICES:
-            raise AgentError(f"The price of {self.model} is not known, so the spending limit would not work.")
         self.client, self.limits = client, limits or Limits()
         self.steps, self.cost, self.last_cost = 0, 0.0, 0.0
         self.messages = []  # only ever added to
@@ -287,10 +300,15 @@ class Agent:
         self.notes = queue.SimpleQueue()
         self.pictures = self.context = 0
         self.last_reply = 0.0
+        self.notice = lambda _text: None  # something the user should know while waiting
 
     def use(self, extra, in_background=False):
         """Offer more tools, as name -> (description for the AI, function), and work in any app."""
+        if self.free:
+            extra = {name: tool for name, tool in extra.items() if name not in NOT_FOR_FREE}
         self.extra, self.scope = extra, IN_BACKGROUND if in_background else ANY_APP
+        if self.free:
+            self.scope = FREE_IN_BACKGROUND
         self.checking, self.effort = (BY_WINDOW, "low") if in_background else (BY_SCREEN, "medium")
 
     def add_note(self, text):
@@ -334,7 +352,7 @@ class Agent:
             return f"It reached the limit of {self.limits.steps} steps."
         if self.cost + next_cost > self.limits.dollars:
             return f"It reached the spending limit of ${self.limits.dollars:.2f}."
-        if next_cost >= self.left():
+        if not self.free and next_cost >= self.left():
             return "It reached your monthly spending limit. You can change it in Settings."
         if self.pictures > MAX_PICTURES:
             return "This conversation is full. Press New task to start a fresh one."
@@ -359,6 +377,8 @@ class Agent:
                     notes = self.take_notes()
                     text = " ".join(b.text for b in reply.content if b.type == "text").strip()
                     if reminded and not notes:
+                        if self.free and text:  # small models often answer and forget to call finish
+                            return "answered", text
                         return "blocked", text or "The AI stopped without finishing."
                     reminded = not notes
                     self._say_to_ai(notes or ["If the task is over, call finish. If you need something "
@@ -378,7 +398,7 @@ class Agent:
             if failed:
                 self.results.append(self._answer(call, failed, True))
                 continue
-            if call.name == "finish" and not call.toolset_name:
+            if call.name == "finish" and not call.toolset_name and not getattr(call, "problem", ""):
                 self.results.append(self._answer(call, "The user has seen this."))
                 return call.input["status"], call.input["message"]
             result = self._do(call, desktop)
@@ -405,6 +425,8 @@ class Agent:
     def _do(self, call, desktop):
         if call.toolset_name == desktop.toolset_name:
             return desktop.tool_result(call)
+        if problem := getattr(call, "problem", ""):
+            return self._answer(call, problem, True)
         try:
             if call.name == "ask_user":
                 with self.control.user_turn():
@@ -420,7 +442,24 @@ class Agent:
         except Paused:
             return self._answer(call, "Interrupted by the user. Take a new screenshot.", True)
 
+    def _think_free(self, messages):
+        tools = [*TOOLS, *(tool for tool, _ in self.extra.values())]
+        if not local.loaded():
+            self.notice("Loading the free AI. This can take a minute or two...")
+        try:
+            reply = local.think(SYSTEM.format(scope=self.scope, checking=self.checking), tools, messages,
+                                lambda: self.control.stopped)
+        except local.LocalError as error:
+            raise AgentError(str(error)) from error
+        self.steps += 1
+        self.progress(self.steps, 0.0)
+        if reply is None:
+            raise Stopped(self.control.stop_reason)
+        return reply
+
     def _think(self, messages, desktop):
+        if self.free:
+            return self._think_free(messages)
         import anthropic
 
         try:
@@ -446,11 +485,13 @@ class Agent:
         except anthropic.RateLimitError as error:
             raise AgentError("Too many requests. Wait a moment, then try again.") from error
         except anthropic.APIStatusError as error:
+            if "credit balance" in str(error.message):
+                raise AgentError(NO_CREDIT) from error
             raise AgentError(f"The AI service returned an error: {error.message}") from error
         except anthropic.APIConnectionError as error:
             raise AgentError("Could not reach the AI service. Check your internet.") from error
         except (anthropic.AnthropicError, TypeError) as error:
-            raise AgentError("No API key found. See the README.") from error
+            raise AgentError("No API key found. See the README, or choose the free AI in Settings.") from error
         self._count(reply.usage)
         return reply
 

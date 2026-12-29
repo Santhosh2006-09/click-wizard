@@ -16,6 +16,23 @@ python -m venv .venv
 .venv\Scripts\python -m screentutor --demo
 ```
 
+## Run it free on your PC
+
+**In the background** can use a free AI model that runs on your own PC, with no account and no cost. Your commands, files and apps are not sent to an AI provider. It needs about 7 GB of disk space, and a graphics card with 8 GB of memory is recommended.
+
+1. Install [Ollama](https://ollama.com/download).
+2. Download the model:
+
+   ```powershell
+   ollama pull qwen3.5:9b
+   ```
+
+3. Start Screen Tutor and choose **Do it for me**, then **More**, **Settings**, and set the AI model to **Free, on this PC**.
+
+On a laptop with an RTX 4060, most short tasks took 7 to 25 seconds. The first one after a break takes longer, about 90 seconds in one test, because the model has to load.
+
+It is a small model and makes mistakes. In 21 runs of simple sums, Calculator ended on the right number 18 times, and a few runs took over a minute because it kept starting again. Check anything that matters. It works from text only, so **Teach me** and the on-screen modes still need Claude.
+
 ## Teach me: use it with your own apps
 
 The full version sends screenshots to the Claude API, which charges for each step. Sign in once, or set an API key:
@@ -35,7 +52,7 @@ To use a different model, set `SCREEN_TUTOR_MODEL`.
 
 ![The Do it for me window asking to use Excel](docs/do-it.png)
 
-**This mode is new. It has been tested with scripted AI replies, not yet with the live AI.** Start with the practice sheet or files you don't mind losing.
+**This mode is new. It has been tested with scripted AI replies, not yet with Claude itself.** Start with the practice sheet or files you don't mind losing.
 
 1. Start the app as above and choose **Do it for me**.
 2. Type or speak a request and press **Start**. To work with files, press **Folder** first and choose one.
@@ -61,7 +78,7 @@ To watch the controls run a scripted task with no AI:
 
 ## In the background
 
-**Also new, and not yet tested with the live AI.** It has no window, only an icon near the clock.
+**Also new.** A few short tasks have worked with the free AI. It has not been tested with Claude yet. It has no window, only an icon near the clock.
 
 ```powershell
 .venv\Scripts\screen-tutor-background
@@ -79,7 +96,9 @@ Speech recognition is the offline one built into Windows. Check the message that
 
 **Teach me:** each time you press Start, I did it, Look again, Try again or the shortcut, one screenshot of your whole main screen is sent to the AI provider.
 
-**In the background:** your commands, the text and controls of the apps it uses, and the files it opens are sent. Sometimes a picture of one app's window is sent too. Your whole screen is sent only if you allow the mouse.
+**In the background with the free AI:** nothing is sent to an AI provider.
+
+**In the background with Claude:** your commands, the text and controls of the apps it uses, and the files it opens are sent. Sometimes a picture of one app's window is sent too. Your whole screen is sent only if you allow the mouse.
 
 **Do it for me:** screenshots of your whole main screen are sent throughout the task. If you choose a folder, its file names and the files the AI opens are sent too. It asks for your consent first. Speech is handled by Windows on your PC. Settings and an activity log are kept in `%LOCALAPPDATA%\ScreenTutor`.
 
@@ -103,6 +122,7 @@ Close anything private before using either mode. Screen Tutor doesn't save scree
 | `screentutor/control.py`, `watch.py` | Stop, pause and noticing the user's own input |
 | `screentutor/driver.py` | Checks each action, then clicks or types |
 | `screentutor/agent.py` | Works through a task with the AI, within step and cost limits |
+| `screentutor/local.py` | Runs the free AI on this PC through Ollama |
 | `screentutor/apps.py` | Finds and opens apps by name |
 | `screentutor/look.py` | Colours, fonts and controls, in light and dark |
 | `screentutor/background.py` | Uses apps without the mouse or screen |
