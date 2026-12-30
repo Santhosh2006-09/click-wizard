@@ -6,6 +6,8 @@ import queue
 import subprocess
 import threading
 
+from . import NAME
+
 LISTEN = """
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -42,6 +44,48 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.WriteLine('=' + ($words -join ' '))
 }
 """
+# Waits for the app's name. Prints "wake", or "now" if the command came in the same breath, then "=" and the command.
+WAKE = """
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Speech
+$all = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+if ($all.Count -eq 0) { exit 3 }
+$ear = [System.Speech.Recognition.SpeechRecognitionEngine]::new($all[0])
+$ear.UpdateRecognizerSetting('CFGConfidenceRejectionThreshold', 5)  # doubtful names are judged below
+$names = [string[]]$env:SCREEN_TUTOR_NAMES.Split(',')
+$alone = [System.Speech.Recognition.GrammarBuilder]::new([System.Speech.Recognition.Choices]::new($names))
+$more = [System.Speech.Recognition.GrammarBuilder]::new([System.Speech.Recognition.Choices]::new($names))
+$more.AppendDictation()
+$calls = @([System.Speech.Recognition.Grammar]::new($alone), [System.Speech.Recognition.Grammar]::new($more))
+foreach ($call in $calls) { $ear.LoadGrammar($call) }
+$other = [System.Speech.Recognition.DictationGrammar]::new()  # gives ordinary talk somewhere else to go
+$ear.LoadGrammar($other)
+try {
+    if ($env:SCREEN_TUTOR_WAV) { $ear.SetInputToWaveFile($env:SCREEN_TUTOR_WAV) } else { $ear.SetInputToDefaultAudioDevice() }
+} catch { exit 4 }
+[Console]::Out.WriteLine('ready')
+while (Get-Process -Id $env:SCREEN_TUTOR_PARENT -ErrorAction SilentlyContinue) {
+    $ear.EndSilenceTimeout = [TimeSpan]::FromSeconds(0.7)
+    try { $heard = $ear.Recognize([TimeSpan]::FromSeconds(5)) } catch { exit 4 }
+    if (-not $heard -or $heard.Grammar -eq $other) { continue }
+    $rest = $heard.Text
+    foreach ($name in $names) { if ($rest.StartsWith($name)) { $rest = $rest.Substring($name.Length).Trim(); break } }
+    # One stray word is usually an echo of the name, so only "stop" counts by itself.
+    if ($heard.Confidence -ge 0.5 -and ($rest.Contains(' ') -or $rest -eq 'stop')) {
+        [Console]::Out.WriteLine('now')
+    } else {
+        [Console]::Out.WriteLine('wake')
+        foreach ($call in $calls) { $call.Enabled = $false }
+        $ear.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.2)
+        try { $heard = $ear.Recognize([TimeSpan]::FromSeconds(8)) } catch { $heard = $null }
+        foreach ($call in $calls) { $call.Enabled = $true }
+        $rest = if ($heard) { $heard.Text } else { '' }
+    }
+    [Console]::Out.WriteLine('=' + $rest)
+}
+"""
 SPEAK = """
 Add-Type -AssemblyName System.Speech
 $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
@@ -49,6 +93,7 @@ if ($env:SCREEN_TUTOR_WAV) { $voice.SetOutputToWaveFile($env:SCREEN_TUTOR_WAV) }
 $voice.Speak([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SCREEN_TUTOR_TEXT)))
 $voice.Dispose()
 """
+WAKE_NAMES = (NAME, "Screen Tutor")  # Windows recognises the second more easily
 PROBLEMS = {3: "Windows has no speech recognition installed. Add it in Settings, under Speech.",
             4: "No microphone was found, or Windows is not letting apps use it."}
 
@@ -131,6 +176,44 @@ class Ear:
         if self.process and self.process.poll() is None:
             self.process.kill()
         self.process = None
+
+
+class Waker:
+    """Listens for the app's name all the time. The sound stays in Windows' own recogniser and is never saved.
+
+    `post` gets ("woke", waiting), ("spoken", text) or ("deaf", problem), from another thread."""
+
+    def __init__(self, post, wav=None):
+        self.post, self.wav, self.process = post, wav, None
+
+    @property
+    def on(self):
+        return self.process is not None
+
+    def start(self):
+        if not self.on:
+            self.process = _run(WAKE, self.wav, SCREEN_TUTOR_NAMES=",".join(WAKE_NAMES),
+                                SCREEN_TUTOR_PARENT=str(os.getpid()))
+            threading.Thread(target=self._read, args=(self.process,), daemon=True).start()
+
+    def _read(self, process):
+        for line in process.stdout:
+            line = line.decode("utf-8", "replace").strip()
+            if self.process is not process:
+                return
+            if line in ("wake", "now"):
+                self.post("woke", line == "wake")
+            elif line.startswith("="):
+                self.post("spoken", line[1:].strip())
+        code = process.wait()
+        if self.process is process:  # it was not switched off
+            self.process = None
+            self.post("deaf", PROBLEMS.get(code, "Listening for its name stopped."))
+
+    def close(self):
+        process, self.process = self.process, None
+        if process and process.poll() is None:
+            process.kill()
 
 
 class Speaker:

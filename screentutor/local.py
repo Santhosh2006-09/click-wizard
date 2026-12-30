@@ -15,6 +15,7 @@ LETTERS_PER_TOKEN = 3  # a low guess, so the estimate errs on the safe side
 KEEP_RESULTS = 2  # the newest tool results are never shortened
 SHORT = 200
 WAIT_SECONDS = 180
+KEEP_LOADED = "2m"  # after use; it holds about 6 GB of graphics memory, and loading it again is slow
 NOT_RUNNING = "The free AI is not running. Open Ollama, then try again."
 NOT_DOWNLOADED = f"The free AI is not downloaded yet. Run this in a terminal: ollama pull {MODEL}"
 TOO_LONG = "This is too long for the free AI. Press New task, or choose Claude in Settings."
@@ -146,6 +147,18 @@ def loaded() -> bool:
         connection.close()
 
 
+def downloaded() -> bool:
+    """Whether this PC already has Ollama running with the model in it."""
+    connection = http.client.HTTPConnection(HOST, PORT, timeout=3)
+    try:
+        connection.request("GET", "/api/tags")
+        return any(m["name"] == MODEL for m in json.loads(connection.getresponse().read())["models"])
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return False
+    finally:
+        connection.close()
+
+
 def _stream(connection, body, out):
     """Runs on its own thread, so Stop works while the model is still reading."""
     try:
@@ -179,7 +192,7 @@ def think(system, tools, messages, stopped=lambda: False, connect=_connect) -> R
     offered = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                  "parameters": t["input_schema"]}} for t in tools]
     body = {"model": MODEL, "messages": squeeze(translate(system, messages), offered), "tools": offered,
-            "stream": True, "think": False, "keep_alive": "10m",
+            "stream": True, "think": False, "keep_alive": KEEP_LOADED,
             "options": {"num_ctx": CONTEXT, "num_predict": ROOM, "temperature": 0.2}}
     connection, parts = connect(), queue.Queue()
     threading.Thread(target=_stream, args=(connection, body, parts), daemon=True).start()

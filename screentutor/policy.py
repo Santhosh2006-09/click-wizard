@@ -134,7 +134,7 @@ def decide(action: Action, target: Target, allowed: set, own_pid: int) -> Verdic
     if not target.pid or not target.window:
         return _refuse("Windows is not showing which app is there.")
     if target.pid == own_pid:
-        return _refuse("Screen Tutor cannot control its own window.")
+        return _refuse("Click Wizard cannot control its own window.")
     if reason := _never(target):
         return _refuse(reason)
     if target.pid not in allowed and target.app not in allowed:

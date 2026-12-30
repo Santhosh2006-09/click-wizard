@@ -5,14 +5,8 @@ import io
 import os
 import queue
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
-
-from anthropic.tools import ToolError
-from anthropic.tools.computer import (
-    BetaAbstractComputerToolset20260801,
-    BetaComputerCursorPositionResult,
-    BetaScreenshotResult,
-)
 
 from . import local
 from .control import Paused, Stopped
@@ -23,13 +17,10 @@ DEFAULT_MODEL = "claude-opus-5-6"
 PRICES = {"claude-opus-5-6": (4, 20, 0.20), "claude-sonnet-5-6": (2, 10, 0.10),
           local.MODEL: (0, 0, 0)}
 NO_CREDIT = "Your Claude account has no API credit. Add some in the Claude Console, or choose the free AI in Settings."
-UNSUPPORTED = ("hold_key", "left_mouse_down", "left_mouse_up")
 MAX_PICTURES = 24_000_000  # characters of picture data; the service accepts 32 MB a request
 CACHE_SECONDS = 280  # after this long without a request, the whole history costs full price again
 NEW_INSTRUCTION = "Not executed: the user sent a new instruction."
 ENDED = "The task was stopped here. This may not have been carried out."
-ACTIONS = {"mouse_move", "left_click", "right_click", "middle_click", "double_click", "triple_click",
-           "left_click_drag", "scroll", "type", "key"}
 SKIPPED = "Not executed: an earlier computer action in this turn failed."
 
 SYSTEM = """\
@@ -185,89 +176,15 @@ def cost_of(model, usage) -> float:
     ) / 1_000_000
 
 
-def _picture(image):
+def encode(image) -> str:
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=85)
-    return BetaScreenshotResult(data=base64.standard_b64encode(buffer.getvalue()).decode("ascii"),
-                                media_type="image/jpeg")
+    return base64.standard_b64encode(buffer.getvalue()).decode("ascii")
 
 
 def picture_block(image) -> dict:
     """A picture as part of the answer to one of our own tools."""
-    picture = _picture(image)
-    return {"type": "image", "source": {"type": "base64", "media_type": picture.media_type, "data": picture.data}}
-
-
-class Desktop(BetaAbstractComputerToolset20260801):
-    """Passes the AI's requests to the driver, which checks every one."""
-
-    def __init__(self, driver, look_only=False):
-        off = [m for m in vars(Desktop) if m in ACTIONS] if look_only else []
-        # The driver knows what is under the pointer and asks the user itself.
-        # Here, only refuse actions this class does not provide.
-        super().__init__(configs={name: {"enabled": False} for name in (*UNSUPPORTED, *off)},
-                         confirm=lambda context: context.member in vars(Desktop) and context.member not in off)
-        self.driver = driver
-
-    def execute(self, context, name, input):
-        if self.driver.in_background and not self.driver.control.shares_mouse and name != "wait":
-            raise ToolError(NOT_YET)
-        try:
-            return self._toolset_member_method(name)(context, input)
-        except Refused as reason:
-            raise ToolError(str(reason)) from reason
-
-    def _click(self, input, button="left", count=1):
-        modifiers = [m.strip().lower() for m in (input.text or "").split("+") if m.strip()]
-        self.driver.click(input.coordinate or self.driver.cursor(), button, count, modifiers)
-
-    def screenshot(self, context, input):
-        return _picture(self.driver.screenshot())
-
-    def zoom(self, context, input):
-        return _picture(self.driver.zoom(input.region))
-
-    def cursor_position(self, context, input):
-        x, y = self.driver.cursor()
-        return BetaComputerCursorPositionResult(x=x, y=y)
-
-    def mouse_move(self, context, input):
-        self.driver.move(input.coordinate)
-
-    def left_click(self, context, input):
-        self._click(input)
-
-    def right_click(self, context, input):
-        self._click(input, "right")
-
-    def middle_click(self, context, input):
-        self._click(input, "middle")
-
-    def double_click(self, context, input):
-        self._click(input, count=2)
-
-    def triple_click(self, context, input):
-        self._click(input, count=3)
-
-    def left_click_drag(self, context, input):
-        if input.text:
-            raise ToolError("Holding a key while dragging is not supported.")
-        self.driver.drag(input.start_coordinate, input.coordinate)
-
-    def scroll(self, context, input):
-        if input.text:
-            raise ToolError("Holding a key while scrolling is not supported.")
-        self.driver.scroll(input.coordinate or self.driver.cursor(), input.scroll_direction,
-                           input.scroll_amount)
-
-    def type(self, context, input):
-        self.driver.type(input.text)
-
-    def key(self, context, input):
-        self.driver.key(input.text, 1 if input.repeat is None else input.repeat)
-
-    def wait(self, context, input):
-        self.driver.wait(input.duration)
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": encode(image)}}
 
 
 class Agent:
@@ -358,9 +275,17 @@ class Agent:
             return "This conversation is full. Press New task to start a fresh one."
         return ""
 
+    def _desktop(self):
+        """The mouse and screen tools. The free AI has none, so it never loads Claude's large library."""
+        if self.free:
+            return nullcontext()
+        from .desktop import Desktop
+
+        return Desktop(self.driver, self.look_only)
+
     def _work(self):
         reminded = False
-        with Desktop(self.driver, self.look_only) as desktop:
+        with self._desktop() as desktop:
             while True:
                 if self.control.stopped:
                     raise Stopped(self.control.stop_reason)
@@ -423,7 +348,7 @@ class Agent:
         return None
 
     def _do(self, call, desktop):
-        if call.toolset_name == desktop.toolset_name:
+        if desktop and call.toolset_name == desktop.toolset_name:
             return desktop.tool_result(call)
         if problem := getattr(call, "problem", ""):
             return self._answer(call, problem, True)

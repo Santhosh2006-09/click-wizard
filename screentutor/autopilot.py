@@ -8,7 +8,7 @@ import threading
 import time
 import tkinter as tk
 
-from . import look, windows
+from . import NAME, look, windows
 from .control import Paused, RunControl, Stopped
 from .driver import Driver, Refused
 from .watch import Watch, WatchError
@@ -28,8 +28,8 @@ class Sheet:
 
     def __init__(self):
         self.state = None
-        self.process = subprocess.Popen([sys.executable, "-m", "screentutor.practice"],
-                                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        sheet = ["--practice-sheet"] if getattr(sys, "frozen", False) else ["-m", "screentutor.practice"]
+        self.process = subprocess.Popen([sys.executable, *sheet], stdout=subprocess.PIPE, text=True, encoding="utf-8")
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -75,7 +75,7 @@ def run_task(sheet, control, driver, say):
 class Panel:
     def __init__(self, root):
         self.root, self.control, self.messages = root, RunControl(), queue.Queue()
-        root.title("Screen Tutor practice run")
+        root.title(f"{NAME} practice run")
         gap = look.px(root, 8)
         root.configure(padx=2 * gap, pady=2 * gap)
         look.dress(root)

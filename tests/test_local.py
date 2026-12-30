@@ -201,3 +201,12 @@ def test_old_results_are_shortened_first():
 def test_too_long_is_said_not_hidden():
     with pytest.raises(local.LocalError, match="too long"):
         local.squeeze(tool_results("a" * 90000), [])
+
+
+def test_the_free_ai_does_not_load_claudes_library():
+    import subprocess
+    import sys
+
+    code = ("import sys; from screentutor import agent, local, quiet; "
+            "agent.Agent(None, None, '', None, model=local.MODEL)._desktop(); print('anthropic' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip() == "False"

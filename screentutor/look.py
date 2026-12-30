@@ -73,11 +73,13 @@ def dot(parent, colour) -> tk.Label:
 
 
 def pointer(colour, size=32) -> Image.Image:
-    """The app's icon: a pointer on a round background."""
-    image = Image.new("RGBA", (128, 128))
+    """The app's icon: a pointer wearing a wizard's hat, on a round background."""
+    image = Image.new("RGBA", (512, 512))
     draw = ImageDraw.Draw(image)
-    draw.ellipse((4, 4, 124, 124), fill=colour)
-    draw.polygon([(46, 30), (46, 92), (60, 79), (71, 101), (82, 96), (72, 74), (92, 73)], fill="white")
+    draw.ellipse((8, 8, 504, 504), fill=colour)
+    draw.polygon([(176, 196), (176, 432), (232, 380), (274, 462), (318, 440), (278, 362), (356, 356)], fill="white")
+    draw.polygon([(136, 214), (262, 48), (330, 82), (292, 96), (316, 190)], fill="#1f2328")  # hat, tip bent over
+    draw.ellipse((96, 176, 362, 238), fill="#1f2328")
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 

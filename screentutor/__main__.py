@@ -2,6 +2,8 @@ import argparse
 import sys
 import tkinter as tk
 
+from . import NAME
+
 
 def main():
     parser = argparse.ArgumentParser(prog="screen-tutor", description="Shows you where to click, one step at a time.")
@@ -11,13 +13,30 @@ def main():
                         help="watch a scripted task use your mouse in a practice sheet; no AI")
     parser.add_argument("--background", action="store_true",
                         help="run out of sight; hold Ctrl+Alt+V to speak a command")
+    parser.add_argument("--open", action="store_true", help="with --background, also open the window")
+    parser.add_argument("--install", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--listen", action="store_true", help=argparse.SUPPRESS)  # with --install
+    parser.add_argument("--uninstall", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--practice-sheet", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if getattr(sys, "frozen", False) and len(sys.argv) == 1:  # opened from its icon
+        args.background = args.open = True
     if sys.platform != "win32":
-        sys.exit("Screen Tutor only runs on Windows.")
+        sys.exit(f"{NAME} only runs on Windows.")
 
     from . import windows
 
     windows.use_real_pixels()
+    if args.install or args.uninstall:
+        from . import install
+
+        install.install(args.listen) if args.install else install.uninstall()
+        return
+    if args.practice_sheet:
+        from . import practice
+
+        practice.main()
+        return
     if args.practice_run:
         from . import autopilot
 
@@ -29,16 +48,19 @@ def main():
         from .popup import Popup, only_one
 
         if not only_one():
-            root = tk.Tk()
-            root.withdraw()
-            messagebox.showinfo("Screen Tutor", "It is already running. Look for its icon near the clock.")
+            from .tray import WM_OPEN, tell_running
+
+            if not (args.open and tell_running(WM_OPEN)):
+                root = tk.Tk()
+                root.withdraw()
+                messagebox.showinfo(NAME, "It is already running. Look for its icon near the clock.")
             return
     if args.background:
         with windows.keep_front():
             root = tk.Tk()
             root.withdraw()  # before anything is drawn, so nothing flashes up
             popup = Popup(root)
-            popup.notice("Screen Tutor is starting. The first time can take half a minute.", 60)
+            popup.notice(f"{NAME} is starting. The first time can take half a minute.", 60)
             root.update()
     else:
         root = tk.Tk()
@@ -57,7 +79,9 @@ def main():
 
             with windows.keep_front():
                 tutor_app = App(root, AITutor())
-                Quiet(root, add_do_it_mode(root, tutor_app), tutor_app, popup=popup)
+                quiet = Quiet(root, add_do_it_mode(root, tutor_app), tutor_app, popup=popup)
+            if args.open:
+                quiet.open()
         else:
             add_do_it_mode(root, App(root, AITutor()))
     root.mainloop()

@@ -2,7 +2,7 @@
 
 import tkinter as tk
 
-from . import look, windows
+from . import NAME, look, windows
 
 TALK_KEYS = "Ctrl+Alt+V"
 
@@ -23,7 +23,7 @@ class Popup(tk.Toplevel):
         top = tk.Frame(body, bg=look.SURFACE)
         top.pack(fill="x", pady=(0, self.gap // 2))
         self.dot = look.dot(top, look.COLOURS["danger"])
-        self.name = look.label(top, "Screen Tutor", look.SMALL, look.MUTED)
+        self.name = look.label(top, NAME, look.SMALL, look.MUTED)
         self.name.pack(side="left")
         self.text = look.label(body, wraplength=look.px(self, 330))
         self.text.pack(fill="x")
@@ -106,6 +106,6 @@ class Popup(tk.Toplevel):
 
 
 def only_one() -> bool:
-    """False if Screen Tutor is already running out of sight."""
+    """False if the app is already running out of sight."""
     only_one.lock = windows.kernel32.CreateMutexW(None, False, "ScreenTutorBackground")
     return windows.ctypes.get_last_error() != 183

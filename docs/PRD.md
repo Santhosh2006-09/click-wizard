@@ -1,11 +1,11 @@
-# PRD: Screen Tutor
+# PRD: Click Wizard
 
 **Status:** Version 3, 28 December 2026
 **Product:** a Python app for Windows that teaches you software, or does the task for you while you watch
 
 ## 1. Summary
 
-Screen Tutor has three ways of working.
+Click Wizard has three ways of working.
 
 - **Teach me** highlights where to click, one step at a time. You do the clicking.
 - **Do it for me** is a conversation. You ask for something, and it uses your apps and files to do it. You approve each app, can add instructions while it works, and can stop it instantly.
@@ -53,7 +53,7 @@ Small computer jobs take many clicks, and some are hard to work out. Chat assist
 
 From public descriptions in December 2026. "Tested" means tested here with scripted AI replies.
 
-| Ability | Skydive | Cowork | Screen Tutor |
+| Ability | Skydive | Cowork | Click Wizard |
 |---|---|---|---|
 | Use ordinary apps | Yes | Yes, except browsers | Tested |
 | Ask before using each app | Mac permissions | Yes | Tested |
@@ -214,7 +214,7 @@ Request -> Agent loop -> AI picks an action
 | Rules | `policy.py` | Run, ask or refuse. No AI and no Windows calls |
 | Inspector | `inspector.py` | Finds the app and control, and reads window text |
 | Background | `background.py` | Lists and presses controls through Windows' accessibility interface |
-| Out of sight | `quiet.py`, `tray.py`, `popup.py` | Icon, hold-to-talk and messages |
+| Out of sight | `quiet.py`, `tray.py`, `popup.py` | Icon, hold-to-talk, trigger words and messages |
 | Apps | `apps.py` | Finds and opens apps by name |
 | Files | `files.py`, `documents.py`, `office.py` | Folder work, undo, search, and Word and Excel files |
 | Voice | `voice.py` | Windows speech, offline |
@@ -328,7 +328,6 @@ The two zero targets block release. Tests can show problems, but cannot prove th
 - Scrolling and pressing keys in the background
 - A second monitor
 - Risky words in Hindi, Tamil and other languages
-- An installer, so Python is not needed
 - A practice quiz made from a saved guide
 
 ## References

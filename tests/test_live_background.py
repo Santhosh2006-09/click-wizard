@@ -41,10 +41,13 @@ class NoTray:
 
 
 class NoEar:
-    def warm_up(self):
-        pass
+    loaded = False
 
-    close = warm_up
+    def warm_up(self):
+        self.loaded = True
+
+    def close(self):
+        self.loaded = False
 
 
 class Hidden:
@@ -363,3 +366,63 @@ def test_the_ear_hears(tmp_path):
     (tmp_path / "bad.wav").write_bytes(b"nothing")
     assert ear.hear(tmp_path / "bad.wav") == ""
     ear.close()
+
+
+class NoWaker:
+    on = False
+
+    def start(self):
+        self.on = True
+
+    def close(self):
+        self.on = False
+
+
+def test_its_name_starts_a_command_but_never_approves(hidden, monkeypatch):
+    app, page = hidden.quiet, hidden.page
+    app.waker, beeps, commands = NoWaker(), [], []
+    monkeypatch.setattr(quiet.winsound, "Beep", lambda *tone: beeps.append(tone))
+    monkeypatch.setattr(app, "_begin", commands.append)
+    app.on_menu(quiet.LISTEN)
+    assert app.waker.on and app.tray.listening and doer.Settings.load().listen
+
+    app.events.put(("woke", True))
+    hidden.spin(0.3)
+    assert beeps and app.hearing and hidden.tray.states[-1] == "listening"
+    app.events.put(("spoken", "open calculator"))
+    hidden.spin(0.2)
+    assert commands == ["open calculator"] and not app.hearing
+
+    app.on_woke(True)
+    app.on_listening()  # the keys are pressed before the command
+    app.on_spoken("said to the keys")
+    assert commands == ["open calculator"]
+    app.on_heard("said to the keys", "")
+    assert commands[-1] == "said to the keys"
+
+    page.asking = "approve"
+    monkeypatch.setattr(page, "answer", lambda value: pytest.fail("speech must not approve"))
+    app.on_woke(False)
+    app.on_spoken("yes")
+    page.asking = ""
+
+    app.on_woke(True)
+    app.on_deaf("No microphone was found.")
+    assert not app.hearing and "No microphone" in app.popup.text["text"]
+    app.on_menu(quiet.LISTEN)
+    assert not app.waker.on and not doer.Settings.load().listen
+
+
+def test_the_hold_to_talk_helper_is_loaded_only_around_use(hidden, monkeypatch):
+    monkeypatch.setattr(quiet, "EAR_SECONDS", 0.5)
+    app = hidden.quiet
+    hidden.spin(0.2)
+    assert not app.ear.loaded
+    app.on_listening()
+    hidden.spin(0.2)
+    assert app.ear.loaded
+    app.on_problem("Too short.")
+    hidden.spin(0.2)
+    assert app.ear.loaded
+    hidden.spin(0.6)
+    assert not app.ear.loaded

@@ -6,7 +6,7 @@ import tkinter as tk
 
 from PIL import ImageGrab
 
-from . import look, windows
+from . import NAME, look, windows
 from .tutor import TutorError
 
 KEY_COLOR = "#010203"  # drawn as fully transparent
@@ -58,7 +58,7 @@ class App:
         self.other_shortcut = lambda: None
         self.active = True  # false while the other mode is showing
 
-        root.title("Screen Tutor")
+        root.title(NAME)
         gap = look.px(root, 8)
         root.configure(padx=round(2.25 * gap), pady=2 * gap)
         look.dress(root)
