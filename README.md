@@ -9,8 +9,8 @@ Click Wizard helps with Windows apps in three ways. **In the background** does w
 The demo is a scripted lesson in a small practice spreadsheet. It needs no API key and sends nothing over the internet. You need Windows 10 (version 2004 or later) or Windows 11, and Python 3.12 or later.
 
 ```powershell
-git clone https://github.com/Santhosh2006-09/screen-tutor.git
-cd screen-tutor
+git clone https://github.com/Santhosh2006-09/click-wizard.git
+cd click-wizard
 python -m venv .venv
 .venv\Scripts\python -m pip install -e .
 .venv\Scripts\python -m screentutor --demo
