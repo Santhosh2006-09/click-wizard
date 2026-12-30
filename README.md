@@ -4,6 +4,16 @@ Click Wizard helps with Windows apps in three ways. **In the background** does w
 
 ![Click Wizard highlighting the PivotTable button in a practice spreadsheet](docs/demo.png)
 
+## Download
+
+**[Download Click Wizard for Windows](https://github.com/Santhosh2006-09/click-wizard/releases/latest/download/ClickWizard-Windows.zip)** (37 MB, Windows 10 version 2004 or later, or Windows 11)
+
+1. Right-click the zip, choose **Extract All**, and open the `ClickWizard` folder.
+2. Open **ClickWizard.exe** and choose **Yes** to install it.
+3. Set up an AI: [free on your PC](#run-it-free-on-your-pc), or Claude, which charges for use.
+
+Windows may warn that the publisher is unknown, because the app is not signed. If you would rather not run it, you can [build it yourself](#build-it-as-an-app) from the code here. This is an early version: check its work, and try it on files you don't mind losing.
+
 ## Try the demo
 
 The demo is a scripted lesson in a small practice spreadsheet. It needs no API key and sends nothing over the internet. You need Windows 10 (version 2004 or later) or Windows 11, and Python 3.12 or later.
@@ -43,7 +53,7 @@ This makes a Windows app that runs without Python and installs it for your user.
 dist\ClickWizard\ClickWizard.exe --install --listen
 ```
 
-It adds desktop and Start menu shortcuts, starts with Windows, and appears in **Settings**, **Apps**, where you can remove it. If the free AI is already downloaded, a new install uses it. Leave out `--listen` to keep the microphone off until you hold the keys.
+It adds desktop and Start menu shortcuts, starts with Windows, and appears in **Settings**, **Apps**, where you can remove it. If the free AI is already downloaded, a new install uses it. Leave out `--listen` to keep the microphone off until you hold the keys. The build also makes `dist\ClickWizard-Windows.zip`, the file to share.
 
 ## Teach me: use it with your own apps
 

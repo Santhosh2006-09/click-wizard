@@ -13,6 +13,7 @@ from .store import Settings, home
 from .tray import WINDOW_CLASS, WM_LEAVE, tell_running
 
 PROGRAM = "ClickWizard.exe"
+PARTS = (PROGRAM, "_internal", "LICENSES.txt")
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 LISTED = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ClickWizard"
 
@@ -57,7 +58,12 @@ def copy_program(source: Path, target: Path):
     _remove(fresh)
     _remove(old)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, fresh)
+    fresh.mkdir()
+    for part in (source / name for name in PARTS):  # it may have been unpacked among other files
+        if part.is_dir():
+            shutil.copytree(part, fresh / part.name)
+        elif part.exists():
+            shutil.copy2(part, fresh)
     if target.exists():
         if not (target / PROGRAM).is_file():
             raise OSError(f"{target} is not a copy of {NAME}, so it was left alone.")
@@ -97,15 +103,41 @@ def install(listen=False):
     subprocess.Popen([str(program)], cwd=place())
 
 
+def _message(text, style=0x40) -> int:
+    box = windows.user32.MessageBoxW
+    box.argtypes = [windows.wintypes.HWND, *[windows.wintypes.LPCWSTR] * 2, windows.wintypes.UINT]
+    return box(None, text, NAME, style | 0x10000)  # in front of other windows
+
+
+def _yes(text) -> bool:
+    return _message(text, 0x4 | 0x20) == 6
+
+
+def offer() -> bool:
+    """Asked when a downloaded copy is opened. True if it was installed, or the user should see a problem first."""
+    if Path(sys.executable).resolve().parent == place().resolve():
+        return False
+    if not _yes(f"Install {NAME} on this PC?\n\nIt adds shortcuts and starts with Windows. You can remove it in "
+                "Settings, Apps.\n\nChoose No to run it once without installing."):
+        return False
+    listen = Settings.load().listen or _yes(
+        f'Should it wait for you to say "{NAME}"?\n\nThe microphone stays on, but the sound stays on this PC and is '
+        "not saved. You can change this later from its icon near the clock.\n\n"
+        "Choose No to hold Ctrl+Alt+V when you want to speak.")
+    try:
+        install(listen)
+    except OSError as error:
+        _message(f"{NAME} could not be installed.\n\n{error}", 0x10)
+    return True
+
+
 def uninstall():
-    windows.user32.MessageBoxW.argtypes = [windows.wintypes.HWND, *[windows.wintypes.LPCWSTR] * 2, windows.wintypes.UINT]
-    if windows.user32.MessageBoxW(None, f"Remove {NAME} from this PC?\n\nYour settings and activity log stay in {home()}.",
-                                  NAME, 0x4 | 0x20) != 6:
+    if not _yes(f"Remove {NAME} from this PC?\n\nYour settings and activity log stay in {home()}."):
         return
     try:
         _close_running()
     except OSError as error:
-        windows.user32.MessageBoxW(None, str(error), NAME, 0x10)
+        _message(str(error), 0x10)
         return
     for path in shortcuts(_shell()):
         path.unlink(missing_ok=True)

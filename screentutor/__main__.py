@@ -20,6 +20,10 @@ def main():
     parser.add_argument("--practice-sheet", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if getattr(sys, "frozen", False) and len(sys.argv) == 1:  # opened from its icon
+        from . import install
+
+        if install.offer():
+            return
         args.background = args.open = True
     if sys.platform != "win32":
         sys.exit(f"{NAME} only runs on Windows.")
